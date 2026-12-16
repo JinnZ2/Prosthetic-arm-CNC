@@ -15,7 +15,7 @@ Prosthetic-arm-CNC/
 ├── phi-fractal-codec.js           # Golden ratio data compression & fractal analysis
 ├── CLAUDE.md                      # AI assistant context (this file)
 ├── README.md                      # Project documentation
-├── LICENSE                        # MIT License
+├── LICENSE                        # CC0 1.0 Universal
 └── .gitignore
 ```
 
