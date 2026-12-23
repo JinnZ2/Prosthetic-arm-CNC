@@ -1,11 +1,17 @@
 # written by: DeepSeek (Perplexity scheduled task) (DeepSeek V4.1 Flash 1214) · WO-CURRENCY1E · 2026-12-23
 """Socket shell mesh and ASCII STL writer for socket2 (WO-CURRENCY1E, step 4a).
 
-The shell is the rectified surface moved inward by a stated wall thickness:
+Convention (repair 1, after GPT review F1 of 2026-12-23): the rectified
+captured limb profile IS the socket's inner (fit) surface. The wall is added
+OUTWARD from it:
 
-  outer surface  = profile radii
-  inner surface  = profile radii - wall thickness
+  inner surface  = profile radii                      (the fit surface)
+  outer surface  = profile radii + wall thickness
   both ends are joined by a flat rim (open at both ends)
+
+A 40 mm rectified profile with a 3 mm wall therefore gives an inner radius of
+40 mm and an outer radius of 43 mm, matching the test plan's check
+"socket inner surface vs rectified profile".
 
 Normals point out of the material: radially outward on the outer surface,
 toward the axis on the inner surface, up at the top rim, down at the
@@ -56,18 +62,18 @@ def build_shell(profile: LimbProfile, wall_thickness_mm: float) -> List[Tri]:
     def angle(j: int) -> float:
         return math.radians(profile.thetas_deg[j % n])
 
-    def outer(i: int, j: int) -> Vec3:
+    def inner(i: int, j: int) -> Vec3:
         r = profile.radii[i][j % n]
+        if r <= 0.0:
+            raise MeshError(
+                f"profile radius is not positive at ring {i} bin {j} ({r:.3f} mm); "
+                "the fit surface has no inside"
+            )
         a = angle(j)
         return (r * math.cos(a), r * math.sin(a), profile.zs[i])
 
-    def inner(i: int, j: int) -> Vec3:
-        r = profile.radii[i][j % n] - wall_thickness_mm
-        if r <= 0.0:
-            raise MeshError(
-                f"wall {wall_thickness_mm} mm meets or passes the axis at ring {i} bin {j} "
-                f"(radius {profile.radii[i][j % n]:.3f} mm)"
-            )
+    def outer(i: int, j: int) -> Vec3:
+        r = profile.radii[i][j % n] + wall_thickness_mm
         a = angle(j)
         return (r * math.cos(a), r * math.sin(a), profile.zs[i])
 

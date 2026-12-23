@@ -205,21 +205,69 @@ class TestMesh(unittest.TestCase):
         for (u, v), cnt in edges.items():
             self.assertEqual(cnt, 1, f"directed edge {u}->{v} appears {cnt} times")
             self.assertEqual(edges.get((v, u)), 1, f"edge {u}->{v} has no reverse twin")
-        # signed volume matches a 12-sided tube of outer 40, inner 37, height 100
+        # signed volume matches a 12-sided tube: inner = rectified 40, outer = 40 + 3
         vol = mesh.signed_volume(parsed)
         poly = 0.5 * n * math.sin(2.0 * math.pi / n)
-        want = poly * (40.0 ** 2 - 37.0 ** 2) * 100.0
+        want = poly * (43.0 ** 2 - 40.0 ** 2) * 100.0
         self.assertAlmostEqual(vol, want, delta=abs(want) * 0.005)
         self.assertGreater(vol, 0.0)
 
-    def test_wall_must_leave_an_inner_radius(self):
+    def test_inner_surface_is_the_rectified_profile(self):
+        # repair 1, GPT review F1: the rectified captured profile is the socket's
+        # inner (fit) surface; the wall is added outward from it.
+        prof = capture.rings_from_points(
+            fixtures.synthetic_limb_points(), slice_height_mm=5.0, n_theta=24
+        )
+        rect = rectify_mod.apply_table(
+            prof, [rectify_mod.Region("push", 60, 80, 0, 90, 0.3, "test")]
+        )
+        wall = 3.0
+        tris = mesh.build_shell(rect, wall)
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "shell.stl")
+            mesh.write_ascii_stl(tris, p)
+            parsed = mesh.read_ascii_stl(p)
+        verts_by_z = {}
+        for tri in parsed:
+            for (x, y, z) in tri:
+                verts_by_z.setdefault(round(z, 3), []).append((x, y))
+        nz, n = rect.n_z(), rect.n_theta()
+        for i in range(nz):
+            for j in range(n):
+                r = rect.radii[i][j]
+                a = math.radians(rect.thetas_deg[j % n])
+                pts = verts_by_z.get(round(rect.zs[i], 3), [])
+                for rr, what in ((r, "inner"), (r + wall, "outer")):
+                    ex, ey = rr * math.cos(a), rr * math.sin(a)
+                    found = any(math.hypot(ex - px, ey - py) < 1e-3 for px, py in pts)
+                    self.assertTrue(found, f"{what} vertex missing at ring {i} bin {j}: ({ex:.3f}, {ey:.3f})")
+        # the inner radius at the pushed region must be 0.3 mm larger than the captured ring
+        i, j = 12, 0  # z = 60 ring, theta = 7.5 deg inside the push region
+        self.assertAlmostEqual(rect.radii[i][j], prof.radii[i][j] + 0.3, places=9)
+        # every shell vertex sits at a rectified radius or at that radius + wall
+        radii = {rect.radii[i][j] for i in range(nz) for j in range(n)}
+        allowed = radii | {r + wall for r in radii}
+        for tri in parsed:
+            for (x, y, z) in tri:
+                rad = math.hypot(x, y)
+                self.assertTrue(
+                    any(abs(rad - r) < 2e-3 for r in allowed),
+                    f"vertex radius {rad:.4f} is neither a rectified radius nor +wall",
+                )
+
+    def test_nonpositive_wall_or_profile_radius_refused(self):
         prof = uniform_profile(n_z=2, n_theta=6, radius=5.0, z0=0.0, z1=10.0)
-        with self.assertRaises(mesh.MeshError):
-            mesh.build_shell(prof, 5.0)
-        with self.assertRaises(mesh.MeshError):
-            mesh.build_shell(prof, 6.0)
+        # a wall larger than the radius is allowed now: it grows outward
+        tris = mesh.build_shell(prof, 5.0)
+        self.assertEqual(len(tris), 2 * (2 * 1 * 6) + 2 * (2 * 6))
         with self.assertRaises(mesh.MeshError):
             mesh.build_shell(prof, 0.0)
+        with self.assertRaises(mesh.MeshError):
+            mesh.build_shell(prof, -1.0)
+        bad = uniform_profile(n_z=2, n_theta=6, radius=5.0, z0=0.0, z1=10.0)
+        bad.radii[0][0] = 0.0
+        with self.assertRaises(mesh.MeshError):
+            mesh.build_shell(bad, 1.0)
 
 
 class TestGcode(unittest.TestCase):
@@ -242,16 +290,26 @@ class TestGcode(unittest.TestCase):
         # Z runs from the clearance plane down to the mould bottom
         self.assertAlmostEqual(sim.extents["z"][1], 5.0, places=3)
         self.assertAlmostEqual(sim.extents["z"][0], -s["length_mm"], places=3)
-        # XY stays inside the stock radius plus the tool radius
-        lim = s["stock_radius_mm"] + 1e-6
+        # XY stays inside the stock radius plus the tool radius (tool centre
+        # passes sit on the allowance boundary, outer edge past the billet)
+        lim = s["stock_radius_mm"] + s["tool_diameter_mm"] / 2.0 + 1e-6
         self.assertLessEqual(sim.extents["x"][1], lim)
         self.assertGreaterEqual(sim.extents["x"][0], -lim)
         self.assertLessEqual(sim.extents["y"][1], lim)
         self.assertGreaterEqual(sim.extents["y"][0], -lim)
-        # arcs: two half circles per clearing pass
-        arcs_expected = s["rough_levels"] * (4 + 1) * 2
+        # arcs: two G2 half circles per rough pass (the ramp entry is a G1 helix)
+        arcs_expected = s["rough_passes"] * 2
         self.assertEqual(text.count("\nG2 "), arcs_expected)
         self.assertEqual(sim.arcs, arcs_expected)
+        self.assertGreaterEqual(s["rough_passes"], s["rough_levels"])
+        self.assertIn("ramp one revolution", text)
+        # stock-aware check (repair 1, GPT review F2): axial engagement never
+        # exceeds the declared stepdown; nothing is left outside the form
+        stock = res["stock"]
+        self.assertTrue(stock.ok, stock.violations)
+        self.assertLessEqual(stock.max_engagement_mm, s["rough_stepdown_mm"] + 1e-6)
+        self.assertLessEqual(stock.max_coverage_shortfall_mm, s["finish_stepover_mm"] + 1e-6)
+        self.assertGreater(stock.samples, 1000)
         self.assertIn("G21", text)
         self.assertTrue(text.rstrip().endswith("M30"))
         self.assertGreater(sim.cut_length_mm, 0.0)
@@ -328,6 +386,91 @@ class TestSim(unittest.TestCase):
         self.assertEqual(res.arcs, 2)
         self.assertAlmostEqual(res.extents["y"][0], -10.0, delta=0.01)
         self.assertAlmostEqual(res.extents["y"][1], 10.0, delta=0.01)
+
+
+class TestStock(unittest.TestCase):
+    """Negative and positive controls for the stock-aware checker (GPT review F2)."""
+
+    def _bounds(self):
+        return sim_mod.Bounds(
+            xmin=-762.0, xmax=762.0, ymin=-508.0, ymax=508.0, zmin=-152.4, zmax=50.0
+        )
+
+    def _res(self, text, **kw):
+        opts = dict(
+            stock_radius_mm=60.0,
+            stock_height_mm=12.0,
+            tool_diameter_mm=12.0,
+            max_engagement_mm=6.0,
+            surface_radius_at=lambda depth, theta: 40.0,
+            coverage_tol_mm=2.0,
+        )
+        opts.update(kw)
+        return sim_mod.simulate_stock(text, **opts)
+
+    @staticmethod
+    def _plunge_circle(rho, depth):
+        return (
+            f"G0 Z5.000\nG0 X{rho:.3f} Y0.000\nG1 Z-{depth:.3f} F300.000\n"
+            f"G2 X{-rho:.3f} Y0.000 I{-rho:.3f} J0.000 F1200.000\n"
+            f"G2 X{rho:.3f} Y0.000 I{rho:.3f} J0.000\n"
+        )
+
+    def test_direct_plunge_fails_stock_check_but_passes_bounds_check(self):
+        # the old roughing pattern: clearance straight down to full depth, with
+        # passes that do cover the whole annulus [36, 60] mm
+        text = "G21\nG90\n" + "".join(
+            self._plunge_circle(r, 12.0) for r in (54.0, 48.0, 42.0)
+        ) + "G0 Z5.000\nM5\nM30\n"
+        base = sim_mod.simulate(text, self._bounds())
+        self.assertTrue(base.ok, base.violations)  # bounds-only checker is blind to it
+        res = self._res(text)
+        self.assertFalse(res.ok)
+        self.assertTrue(any("axial engagement" in v for v in res.violations), res.violations)
+        self.assertAlmostEqual(res.max_engagement_mm, 12.0, delta=1e-6)
+        # the annulus itself was cleared, so no coverage violation is reported
+        self.assertLessEqual(res.max_coverage_shortfall_mm, 2.0 + 1e-6)
+
+    def test_uncleared_outer_band_fails_stock_check_but_passes_bounds_check(self):
+        # inner passes only: radii above 48 mm are never touched
+        text = "G21\nG90\n" + "".join(
+            self._plunge_circle(r, 12.0) for r in (42.0, 36.0)
+        ) + "G0 Z5.000\nM5\nM30\n"
+        base = sim_mod.simulate(text, self._bounds())
+        self.assertTrue(base.ok, base.violations)
+        res = self._res(text)
+        self.assertFalse(res.ok)
+        self.assertTrue(any("material left outside the form" in v for v in res.violations))
+        self.assertGreater(res.max_coverage_shortfall_mm, 10.0)
+
+    def test_rapid_below_cleared_floor_is_reported(self):
+        text = (
+            "G21\nG90\nG0 Z5.000\nG0 X48.000 Y0.000\nG0 Z-12.000\n"
+            "G0 Z5.000\nM30\n"
+        )
+        res = self._res(text)
+        self.assertFalse(res.ok)
+        self.assertTrue(any("rapid passes below the cleared floor" in v for v in res.violations))
+
+    def test_generated_program_passes_stock_check(self):
+        prof = uniform_profile(n_z=2, n_theta=8, radius=40.0, z0=0.0, z1=12.0)
+        res = gcode_mod.generate_mould_gcode(prof)
+        stock = res["stock"]
+        self.assertTrue(stock.ok, stock.violations)
+        self.assertLessEqual(stock.max_engagement_mm, 6.0 + 1e-6)
+        self.assertLessEqual(stock.max_coverage_shortfall_mm, 2.0 + 1e-6)
+        # the generated program really clears the full annulus out to the billet
+        self.assertAlmostEqual(res["summary"]["stock_radius_mm"], 40.5, places=6)
+
+    def test_wide_oval_is_refused(self):
+        # cross-section spread wider than the tool: finishing cannot reach the
+        # roughing staircase at narrow angles, so the generator refuses
+        prof = uniform_profile(n_z=2, n_theta=12, radius=40.0, z0=0.0, z1=12.0)
+        prof.radii[0] = [30.0 if j % 2 == 0 else 45.0 for j in range(12)]
+        prof.radii[1] = [30.0 if j % 2 == 0 else 45.0 for j in range(12)]
+        with self.assertRaises(gcode_mod.GcodeError) as cm:
+            gcode_mod.generate_mould_gcode(prof)
+        self.assertIn("cross-section spread", str(cm.exception))
 
 
 class TestPipeline(unittest.TestCase):

@@ -87,6 +87,7 @@ def _cmd_gcode(args: argparse.Namespace) -> int:
     print(f"wrote {args.out}: {s['lines']} lines, stock radius {s['stock_radius_mm']:.2f} mm, "
           f"height {s['stock_height_mm']:.1f} mm")
     print(sim_mod.format_report(res["sim"]))
+    print(sim_mod.format_stock_report(res["stock"]))
     return 0
 
 
@@ -137,6 +138,7 @@ def _cmd_demo(args: argparse.Namespace) -> int:
     print(f"  {os.path.basename(stl_path)}: {len(tris)} triangles, wall {args.wall} mm")
     print(f"  {os.path.basename(nc_path)}: {res['summary']['lines']} lines")
     print(sim_mod.format_report(res["sim"]))
+    print(sim_mod.format_stock_report(res["stock"]))
     return 0
 
 

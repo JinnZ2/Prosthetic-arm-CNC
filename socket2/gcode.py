@@ -15,9 +15,35 @@ tool body touching the wall above. A profile that narrows downward is an
 undercut for this method; the generator stops with an error instead of
 cutting it.
 
-Roughing clears ring bands at fixed depths (G2 half-circle arcs) from the
-stock radius inward to the surface plus an allowance. Finishing traces
-the true rectified outline at every finish level with short G1 moves.
+Roughing (rewritten after GPT review F2 of 2026-12-23) works level by level
+from the top down:
+
+  * levels are spaced at most `rough_stepdown_mm` apart;
+  * at every level the WHOLE annulus from the level's target radius (widest
+    rectified radius at that depth minus nothing, plus the radial allowance)
+    out to the stock radius is cleared, by concentric full-circle passes
+    spaced at most `rough_stepover_mm` apart;
+  * every pass enters with a helical ramp: one revolution at cutting feed
+    while Z descends from the previous level's floor to this level's depth,
+    so the axial engagement of any cutting move never exceeds the stepdown
+    and no pass plunges straight from clearance into fresh material. The
+    tool then makes one full circle at the level depth to flatten the ramp.
+
+Finishing traces the true rectified outline at every finish level with
+short G1 moves at constant Z. The finishing contour at depth d reaches
+tool_diameter outward from the surface at its own angle; the generator
+therefore refuses a cross-section whose radius spread plus allowance is
+wider than the tool diameter, because material between the contour disc and
+the roughing staircase would be left uncut at the narrow angles.
+
+Every generated program is checked twice before it is returned:
+
+  1. sim.simulate        - text, arcs, feeds, and the machine envelope box;
+  2. sim.simulate_stock  - stock-aware height map: axial engagement limit,
+                           rapid height over the cleared floor, and final
+                           coverage (nothing left outside the design form).
+
+Neither is a machine simulation; see sim.py for what they do not model.
 
 Machine envelope constants are read from DIY-CNC at
 648f3c8a42fdf3d150993f4ccca4c0d51e0d7fea, scripts/linuxcnc_config.py
@@ -25,10 +51,6 @@ DEFAULT_CONFIG (OBSERVED 2026-12-23): x_travel 1524.0, y_travel 1016.0,
 z_travel 152.4 mm. Tool diameter, stepover, feeds and spindle speed are
 PROPOSED settings: this repository states no tool, and nothing here was
 cut on a machine.
-
-Every generated program is dry-run through sim.simulate against the
-envelope box before it is returned. That checks text, arcs and bounds
-only (see sim.py); it is not a machine simulation.
 """
 from __future__ import annotations
 
@@ -58,16 +80,16 @@ class MouldParams:
     # PROPOSED settings, not machine readings and not cutting recommendations
     tool_diameter_mm: float = 12.0
     rough_stepover_mm: float = 6.0      # radial step between clearing passes
-    rough_stepdown_mm: float = 6.0      # depth per roughing level
+    rough_stepdown_mm: float = 6.0      # max axial depth of cut (level spacing and ramp descent)
     radial_allowance_mm: float = 0.5    # left outside the surface by roughing
     finish_stepover_mm: float = 2.0     # vertical depth step between finish contours
     finish_theta_step_deg: float = 5.0  # angular spacing of the finish polyline
+    ramp_step_deg: float = 5.0          # angular spacing of the ramp helix polyline
     rough_feed_mm_min: float = 1200.0
     finish_feed_mm_min: float = 800.0
     plunge_feed_mm_min: float = 300.0
     spindle_rpm: int = 12000
     clearance_mm: float = 5.0           # safe Z above the stock top (Z0)
-    radial_clear_steps: int = 4         # clearing passes outside the rough target
     monotonic_tol_mm: float = 0.05      # allowed narrowing before it is an undercut
 
 
@@ -93,7 +115,7 @@ def orient_profile(profile: LimbProfile) -> Tuple[float, float]:
 def _theta_samples(step_deg: float) -> List[float]:
     n = int(round(360.0 / step_deg))
     if abs(n * step_deg - 360.0) > 1e-6:
-        raise GcodeError("finish_theta_step_deg must divide 360")
+        raise GcodeError("angular step must divide 360")
     return [k * step_deg for k in range(n)]
 
 
@@ -102,7 +124,7 @@ def generate_mould_gcode(
     params: MouldParams | None = None,
     program_name: str = "socket2_mould",
 ) -> Dict[str, object]:
-    """Return {'gcode': text, 'summary': dict, 'sim': SimResult}."""
+    """Return {'gcode': text, 'summary': dict, 'sim': SimResult, 'stock': StockResult}."""
     p = params or MouldParams()
     if p.tool_diameter_mm <= 0:
         raise GcodeError("tool_diameter_mm must be positive")
@@ -110,6 +132,8 @@ def generate_mould_gcode(
         raise GcodeError("roughing stepover and stepdown must be positive")
     if p.finish_stepover_mm <= 0 or p.finish_theta_step_deg <= 0:
         raise GcodeError("finish stepover and angular step must be positive")
+    if p.ramp_step_deg <= 0 or abs(round(360.0 / p.ramp_step_deg) * p.ramp_step_deg - 360.0) > 1e-6:
+        raise GcodeError("ramp_step_deg must divide 360")
     if p.radial_allowance_mm < 0:
         raise GcodeError("radial_allowance_mm cannot be negative")
     if p.rough_stepover_mm > p.tool_diameter_mm:
@@ -125,6 +149,25 @@ def generate_mould_gcode(
         raise GcodeError(
             f"mould length {length:.1f} mm plus clearance {p.clearance_mm:.1f} mm "
             f"exceeds DIY-CNC Z travel {DIYCNC_Z_TRAVEL_MM} mm"
+        )
+
+    # cross-section spread: the finishing contour at depth d covers radii from
+    # the local surface out to surface + tool_diameter; the roughing staircase
+    # riser for an oval cross-section sits (max radius - min radius) plus the
+    # allowance outside the local surface. If that exceeds the tool diameter,
+    # the allowance wedge at narrow angles is never cut.
+    worst_spread = 0.0
+    for row in profile.radii:
+        spread = max(row) - min(row)
+        if spread > worst_spread:
+            worst_spread = spread
+    if worst_spread + p.radial_allowance_mm > p.tool_diameter_mm + 1e-9:
+        raise GcodeError(
+            f"cross-section spread {worst_spread:.2f} mm plus allowance "
+            f"{p.radial_allowance_mm:.2f} mm exceeds tool diameter "
+            f"{p.tool_diameter_mm:.1f} mm: the finishing contours cannot reach the "
+            "roughing staircase at the narrow angles; use a smaller tool or a "
+            "different roughing strategy"
         )
 
     theta_rough = _theta_samples(p.finish_theta_step_deg)
@@ -160,19 +203,36 @@ def generate_mould_gcode(
     rough_depths = _levels(p.rough_stepdown_mm, length)
     finish_depths = [0.0] + _levels(p.finish_stepover_mm, length)
 
-    rough_targets: List[Tuple[float, float]] = []
-    for d in rough_depths:
-        rmax = max(r_at_depth(d, th) for th in theta_rough)
-        rough_targets.append((d, rmax + p.radial_allowance_mm))
+    def rt_at(d: float) -> float:
+        """Roughing boundary at depth d: widest rectified radius plus allowance."""
+        return max(r_at_depth(d, th) for th in theta_rough) + p.radial_allowance_mm
 
-    rho_max_all = max(rt + tool_r + p.radial_clear_steps * p.rough_stepover_mm for _, rt in rough_targets)
-    stock_radius = rho_max_all + tool_r
+    # billet: the form at its widest (sampled over every rough and finish depth)
+    stock_radius = max(rt_at(d) for d in set(rough_depths) | set(finish_depths) | {0.0, length})
     half_x = DIYCNC_X_TRAVEL_MM / 2.0
     half_y = DIYCNC_Y_TRAVEL_MM / 2.0
     if stock_radius > min(half_x, half_y):
         raise GcodeError(
             f"stock radius {stock_radius:.1f} mm does not fit the DIY-CNC XY travel"
         )
+
+    def rough_pass_radii(d: float) -> List[float]:
+        """Tool-centre radii for one level, outermost first, spacing <= stepover.
+
+        The tool centre of the innermost pass sits at rt(d) + tool_r (inner
+        edge on the allowance boundary); the outermost pass sits at
+        stock_radius - tool_r (outer edge on the billet surface) unless that
+        would lie inside the innermost pass, in which case a single pass at
+        the innermost radius covers the whole annulus (its outer edge reaches
+        past the billet surface).
+        """
+        rho_in = rt_at(d) + tool_r
+        rho_hi = max(stock_radius - tool_r, rho_in)
+        span = rho_hi - rho_in
+        if span <= p.rough_stepover_mm + 1e-9:
+            return [rho_hi]
+        n = int(math.ceil(span / p.rough_stepover_mm))
+        return [rho_hi - span * k / n for k in range(n + 1)]
 
     safe_z = p.clearance_mm
     fmt = "{:.3f}"
@@ -182,8 +242,8 @@ def generate_mould_gcode(
     add(f"({program_name})")
     add(f"({SIGN_LINE})")
     add("(positive mould for laminating; axis vertical; work XY origin at mould axis; work Z0 = stock top = narrow end)")
-    add(f"(stock: round billet radius {stock_radius:.3f} mm or larger, height {length:.3f} mm; corners of a square block stay as waste)")
-    add(f"(PROPOSED settings: tool diameter {p.tool_diameter_mm:.1f} mm flat end mill; rough stepover {p.rough_stepover_mm:.1f} mm radial, stepdown {p.rough_stepdown_mm:.1f} mm; radial allowance {p.radial_allowance_mm:.2f} mm; finish stepover {p.finish_stepover_mm:.1f} mm vertical, angular step {p.finish_theta_step_deg:.1f} deg; rough feed {p.rough_feed_mm_min:.0f}, finish feed {p.finish_feed_mm_min:.0f}, plunge {p.plunge_feed_mm_min:.0f} mm/min; spindle {p.spindle_rpm} rpm)")
+    add(f"(stock: round billet radius {stock_radius:.3f} mm, height {length:.3f} mm, top at Z0; the program clears everything outside the form out to that radius, so a larger billet leaves an uncut outer ring)")
+    add(f"(PROPOSED settings: tool diameter {p.tool_diameter_mm:.1f} mm flat end mill; rough stepover {p.rough_stepover_mm:.1f} mm radial, stepdown {p.rough_stepdown_mm:.1f} mm max axial cut; radial allowance {p.radial_allowance_mm:.2f} mm; finish stepover {p.finish_stepover_mm:.1f} mm vertical, angular step {p.finish_theta_step_deg:.1f} deg; ramp entry one revolution per rough pass; rough feed {p.rough_feed_mm_min:.0f}, finish feed {p.finish_feed_mm_min:.0f}, plunge {p.plunge_feed_mm_min:.0f} mm/min; spindle {p.spindle_rpm} rpm)")
     add("(safety: a socket carries body load. Nothing made from this code is for wear until it passes a structural test and a clinician fits it.)")
     add("G21")
     add("G90")
@@ -193,17 +253,30 @@ def generate_mould_gcode(
     add(f"G0 Z{fmt.format(safe_z)}")
     add(f"S{int(p.spindle_rpm)} M3")
 
-    # ---- roughing -------------------------------------------------------
-    for d, rt in rough_targets:
-        rho_min = rt + tool_r
-        add(f"(rough depth {d:.3f} mm, target radius {rt:.3f} mm)")
-        for k in range(p.radial_clear_steps, -1, -1):
-            rho = rho_min + k * p.rough_stepover_mm
+    # ---- roughing: level by level from the top down ---------------------
+    n_ramp = int(round(360.0 / p.ramp_step_deg))
+    rough_pass_count = 0
+    prev_floor = 0.0
+    for d in rough_depths:
+        rt = rt_at(d)
+        radii = rough_pass_radii(d)
+        add(f"(rough level depth {d:.3f} mm: clear from radius {rt:.3f} mm out to stock radius {stock_radius:.3f} mm in {len(radii)} pass(es))")
+        for rho in radii:
+            rough_pass_count += 1
+            add(f"(rough pass radius {rho:.3f} mm: ramp one revolution from Z{fmt.format(-prev_floor)} to Z{fmt.format(-d)}, then a full circle at depth)")
             add(f"G0 Z{fmt.format(safe_z)}")
             add(f"G0 X{fmt.format(rho)} Y0.000")
-            add(f"G1 Z{fmt.format(-d)} F{fmt.format(p.plunge_feed_mm_min)}")
-            add(f"G2 X{fmt.format(-rho)} Y0.000 I{fmt.format(-rho)} J0.000 F{fmt.format(p.rough_feed_mm_min)}")
+            add(f"G0 Z{fmt.format(-prev_floor)}")
+            for k in range(1, n_ramp + 1):
+                th = math.radians(k * p.ramp_step_deg)
+                x = rho * math.cos(th)
+                y = 0.0 if k == n_ramp else rho * math.sin(th)
+                z = -(prev_floor + (d - prev_floor) * k / n_ramp)
+                feed = f" F{fmt.format(p.rough_feed_mm_min)}" if k == 1 else ""
+                add(f"G1 X{fmt.format(x)} Y{fmt.format(y)} Z{fmt.format(z)}{feed}")
+            add(f"G2 X{fmt.format(-rho)} Y0.000 I{fmt.format(-rho)} J0.000")
             add(f"G2 X{fmt.format(rho)} Y0.000 I{fmt.format(rho)} J0.000")
+        prev_floor = d
     add(f"G0 Z{fmt.format(safe_z)}")
 
     # ---- finishing ------------------------------------------------------
@@ -219,7 +292,7 @@ def generate_mould_gcode(
             r = r_at_depth(d, th) + tool_r
             a = math.radians(th)
             x = r * math.cos(a)
-            y = r * math.sin(a)
+            y = 0.0 if th >= 360.0 - 1e-9 else r * math.sin(a)
             feed = f" F{fmt.format(p.finish_feed_mm_min)}" if first else ""
             add(f"G1 X{fmt.format(x)} Y{fmt.format(y)} Z{fmt.format(-d)}{feed}")
             first = False
@@ -243,12 +316,32 @@ def generate_mould_gcode(
             "generated G-code failed its own bounds dry run: "
             + "; ".join(res.violations[:5])
         )
+
+    def surface_at(depth_mm: float, theta_deg: float) -> float:
+        return r_at_depth(depth_mm, theta_deg)
+
+    stock_res = simmod.simulate_stock(
+        text,
+        stock_radius_mm=stock_radius,
+        stock_height_mm=length,
+        tool_diameter_mm=p.tool_diameter_mm,
+        max_engagement_mm=p.rough_stepdown_mm,
+        surface_radius_at=surface_at,
+        coverage_tol_mm=p.finish_stepover_mm,
+    )
+    if not stock_res.ok:
+        raise GcodeError(
+            "generated G-code failed its own stock-aware check: "
+            + "; ".join(stock_res.violations[:5])
+        )
+
     summary = {
         "length_mm": length,
         "narrow_end_z": z_top,
         "stock_radius_mm": stock_radius,
         "stock_height_mm": length,
         "rough_levels": len(rough_depths),
+        "rough_passes": rough_pass_count,
         "finish_levels": len(finish_depths),
         "lines": len(L),
         "cut_length_mm": res.cut_length_mm,
@@ -260,6 +353,11 @@ def generate_mould_gcode(
         "radial_allowance_mm": p.radial_allowance_mm,
         "finish_stepover_mm": p.finish_stepover_mm,
         "finish_theta_step_deg": p.finish_theta_step_deg,
+        "ramp_step_deg": p.ramp_step_deg,
+        "cross_section_spread_mm": worst_spread,
+        "max_axial_engagement_mm": stock_res.max_engagement_mm,
+        "max_coverage_shortfall_mm": stock_res.max_coverage_shortfall_mm,
+        "stock_check_ok": stock_res.ok,
         "feeds_mm_min": {
             "rough": p.rough_feed_mm_min,
             "finish": p.finish_feed_mm_min,
@@ -272,4 +370,4 @@ def generate_mould_gcode(
             "z_travel": DIYCNC_Z_TRAVEL_MM,
         },
     }
-    return {"gcode": text, "summary": summary, "sim": res}
+    return {"gcode": text, "summary": summary, "sim": res, "stock": stock_res}
