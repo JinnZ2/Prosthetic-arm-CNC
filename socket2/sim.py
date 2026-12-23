@@ -359,6 +359,13 @@ def simulate_stock(
     radius (the mould form, no allowance) at a depth below the stock top and
     an angle. Coverage requires every bin outside that surface to be cleared
     to its depth within coverage_tol_mm.
+
+    Billet membership uses positive radial-cell area, not just the bin centre:
+    a cell [r_lo, r_hi] belongs to the billet when r_lo < stock_radius_mm.
+    Thus a cell straddling the physical boundary remains in scope even when
+    its centre is outside. For cutting coverage and final residual evaluation,
+    that boundary cell uses the same sample radius, min(cell_centre, billet
+    radius); interior cells use their centres. Cells entirely outside are air.
     """
     if tool_diameter_mm <= 0 or stock_radius_mm <= 0 or stock_height_mm <= 0:
         raise ValueError("stock dimensions and tool diameter must be positive")
@@ -371,6 +378,14 @@ def simulate_stock(
     res = StockResult(radial_bins=nr, angular_bins=nt)
     move_violations = 0
 
+    def in_billet(ir: int) -> bool:
+        """True when radial cell ir has positive area inside the billet."""
+        return ir * dr < stock_radius_mm
+
+    def cell_sample_radius(ir: int) -> float:
+        """Shared cutting/coverage radius, clamped at a straddled boundary."""
+        return min((ir + 0.5) * dr, stock_radius_mm)
+
     def covered(x: float, y: float):
         rp = math.hypot(x, y)
         phi = math.degrees(math.atan2(y, x)) % 360.0
@@ -378,9 +393,9 @@ def simulate_stock(
         ir1 = min(nr - 1, int((rp + a) / dr) + 1)
         out = []
         for ir in range(ir0, ir1 + 1):
-            rc = (ir + 0.5) * dr
-            if rc >= stock_radius_mm - 1e-12:
-                continue  # outside the billet: air
+            if not in_billet(ir):
+                continue  # no cell area inside the billet: air
+            rc = cell_sample_radius(ir)
             if rc <= a - rp + 1e-12:
                 j0, j1 = 0, nt - 1
             elif abs(rc - rp) <= a + 1e-12:
@@ -522,11 +537,11 @@ def simulate_stock(
         [surface_radius_at(d, (j + 0.5) * dth) for d in zgrid] for j in range(nt)
     ]
     for ir in range(nr):
-        rc = (ir + 0.5) * dr
-        if rc > stock_radius_mm + 1e-9:
+        if not in_billet(ir):
             break
+        rc = cell_sample_radius(ir)
         r_lo = ir * dr
-        r_hi = (ir + 1) * dr
+        r_hi = min((ir + 1) * dr, stock_radius_mm)
         ring_area = math.pi * (r_hi * r_hi - r_lo * r_lo) / nt
         for j in range(nt):
             row = surf[j]

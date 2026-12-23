@@ -462,6 +462,30 @@ class TestStock(unittest.TestCase):
         # the generated program really clears the full annulus out to the billet
         self.assertAlmostEqual(res["summary"]["stock_radius_mm"], 40.5, places=6)
 
+    def test_billet_boundary_bin_center_and_adjacent_profiles(self):
+        # 47.250 + 0.50 mm allowance puts the billet boundary exactly on a
+        # default 0.5 mm bin centre. Both adjacent values straddle that cell.
+        for radius in (47.249, 47.250, 47.251):
+            with self.subTest(radius=radius):
+                prof = uniform_profile(n_z=2, n_theta=8, radius=radius, z0=0.0, z1=12.0)
+                res = gcode_mod.generate_mould_gcode(prof)
+                self.assertTrue(res["stock"].ok, res["stock"].violations)
+                self.assertAlmostEqual(
+                    res["summary"]["stock_radius_mm"], radius + 0.5, places=6
+                )
+
+    def test_boundary_straddling_cell_with_outer_centre_is_not_dropped(self):
+        # Cell [47.5, 48.0] has its centre at 47.75, just outside this billet,
+        # but positive area inside it. An empty program must still fail closed.
+        res = self._res(
+            "G21\nG90\nG0 Z5.0\nM30\n",
+            stock_radius_mm=47.749,
+            surface_radius_at=lambda depth, theta: 47.249,
+        )
+        self.assertFalse(res.ok)
+        self.assertTrue(any("material left outside the form" in v for v in res.violations))
+        self.assertGreater(res.max_coverage_shortfall_mm, 10.0)
+
     def test_wide_oval_is_refused(self):
         # cross-section spread wider than the tool: finishing cannot reach the
         # roughing staircase at narrow angles, so the generator refuses
