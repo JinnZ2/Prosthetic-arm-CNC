@@ -1,8 +1,9 @@
 > Read first: [READING_PROTOCOL.md](READING_PROTOCOL.md) (how to read this repo).
 > Map, not prescription. Errors are data. Check it. Built for the need, revisable.
+> Legacy note (added 2026-12-23, DeepSeek, WO-CURRENCY1E): the JavaScript files in this repository are a record of what worked in the garage build, kept as it was; not updated. New work goes in the socket2/ folder.
 
 This open-source project uses natural geometry to reinvent prosthetics.
-By combining the golden ratio (1.618) with CNC precision and EMG sensor optimization, this system designs and manufactures prosthetic sockets with mathematically ideal comfort, fit, and signal performance.
+By combining the golden ratio (1.618) with CNC precision and EMG sensor optimization, this system designs and manufactures prosthetic sockets with mathematically ideal comfort, fit, and signal performance. [UNTESTED: no study tests geometric-ratio socket rules; SWEEP row R31.]
 
 The entire system runs in JavaScript and outputs real-world CNC toolpaths, sensor pocket layouts, and detailed manufacturing metrics — enabling low-cost, high-quality myoelectric prosthetics to be produced anywhere.
 

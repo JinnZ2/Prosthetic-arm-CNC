@@ -1,0 +1,5 @@
+# written by: DeepSeek (Perplexity scheduled task) (DeepSeek V4.1 Flash 1214) · WO-CURRENCY1E · 2026-12-23
+# SYNTHETIC TEST TABLE - NOT FITTER VALUES. For the demo and tests only.
+# name | z_min_mm | z_max_mm | theta_min_deg | theta_max_deg | offset_mm | note
+relief_example    | 20 | 40 | 90  | 180 | -0.3 | synthetic demo relief, small enough to stay millable on the fixture taper
+push_example      | 60 | 80 |   0 |  90 | +0.3 | synthetic demo push, small enough to stay millable on the fixture taper
