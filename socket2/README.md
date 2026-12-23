@@ -1,0 +1,84 @@
+# socket2 — fresh Python standard-library build (WO-CURRENCY1E)
+
+written by: DeepSeek (Perplexity scheduled task) (DeepSeek V4.1 Flash 1214) · WO-CURRENCY1E · 2026-12-23
+
+## Safety (read first)
+
+- **A socket carries body load. Nothing made from this code is for wear until it passes a structural test (see `TEST_PLAN.md`, build step 5) and a clinician fits it.**
+- This is geometry code. It does not diagnose, prescribe, or fit. It has never been cut on a machine and never been worn.
+- Rectification values (push / relieve) are the fitter's. This code holds no defaults and applies nothing unless a fitter's table is supplied.
+
+## What this is
+
+A new build beside the old JavaScript one, in the Python standard library only (no pip packages; built to run on a phone or an offline laptop).
+
+The old `.js` files at the repo root are unchanged: they are the record of what worked in the garage build. This folder starts where the field's chain starts (see WO-CURRENCY1E, "What is newer"): a **captured limb** -> rectification -> geometry outputs -> structural test plan -> clinical fit.
+
+Tags used in code and docs: **OBSERVED** (read or measured here), **DERIVED** (computed by this code), **PROPOSED** (a setting or test choice, not a clinical value), **VOID** (not established by this record), **UNTESTED**.
+
+## Files
+
+- `capture.py` — readers: point list (x y z mm) or hand circumferences (z, circumference mm) -> a ring profile. Build step 2.
+- `rectify.py` — the fitter's rectification table: named regions with push (+mm) or relieve (-mm). Build step 3.
+- `mesh.py` — socket shell (outer + inner surface + rims) and ASCII STL writer. Build step 4a.
+- `gcode.py` — positive-mould G-code for the DIY-CNC machine (roughing + finish). Build step 4b.
+- `sim.py` — a small dry-run checker (bounds, arc radii, feed present). Build step 4b check.
+- `fixtures.py` — synthetic limb-like test data (PROPOSED fixture, not a limb, not a scan).
+- `cli.py` — command line: `capture`, `rectify`, `stl`, `gcode`, `sim`, `demo`.
+- `tests/test_socket2.py` — standard-library `unittest` suite.
+- `TEST_PLAN.md` — build step 5: structural test plan (plan only, no results).
+- `emg_pads.md` — build step 6: EMG pad layout left as PROPOSED with sources; the old phi layout is not carried over.
+- `examples/synthetic_table.txt` — SYNTHETIC test table for the demo. Not fitter values.
+
+## How to run
+
+From this `socket2/` folder, with Python 3 (standard library only):
+
+```bash
+python3 -m unittest discover -s tests -v          # 24 tests
+python3 cli.py demo --dir /tmp/s2demo             # synthetic fixture through every step
+python3 cli.py capture --points my_scan.csv --out profile.txt
+python3 cli.py rectify --profile profile.txt --table fitter_table.txt --out rectified.txt
+python3 cli.py stl    --profile rectified.txt --wall 3 --out socket.stl
+python3 cli.py gcode  --profile rectified.txt --out mould.nc
+python3 cli.py sim    --gcode mould.nc
+```
+
+## Input formats
+
+Point list: `x y z` in mm per line, comma or space separated, `#` comments allowed. The first non-numeric header line (for example `x,y,z`) is skipped.
+
+Circumferences: `z circumference` in mm per line. Radius = circumference / (2 pi), round at each measured height.
+
+Rectification table (pipe separated, `#` comments):
+
+```
+name | z_min_mm | z_max_mm | theta_min_deg | theta_max_deg | offset_mm | note
+```
+
+`offset_mm` is required on every line (blank = refused). + pushes out, - relieves in. A region does not wrap across 0 degrees; use two regions for a wrapped range. Offsets are applied at profile grid vertices (n_theta bins round, one ring per captured height), so the edge of a region is one grid step wide, not a smooth blend.
+
+## Mould orientation and the undercut limit
+
+The circuit puts the narrow end of the profile at the top (work Z0) and the wide end at the bottom, and checks that the surface does not narrow with depth. A straight end mill on a vertical spindle cannot cut a surface that narrows downward without its body touching the wall above. If the rectified profile narrows below the tolerance (`MouldParams.monotonic_tol_mm`, 0.05 mm per check step), `gcode.py` stops with `undercut: ...` and writes nothing. In practice a deep local relieve in the table makes the surface narrow downward and is refused; small values that stay inside the taper are accepted. That refusal is the honest limit of this method, not a bug.
+
+## Settings (PROPOSED) and machine envelope
+
+Tool diameter, stepover, feeds and spindle speed in `MouldParams` are PROPOSED settings; this repository states no tool, and no cut was made.
+
+The machine envelope constants in `gcode.py` are OBSERVED from DIY-CNC at `648f3c8a42fdf3d150993f4ccca4c0d51e0d7fea`, `scripts/linuxcnc_config.py` DEFAULT_CONFIG: x travel 1524.0, y travel 1016.0, z travel 152.4 mm (controller Mesa 7i76e / LinuxCNC, per `CNC-build.md`). The dry-run box assumes work XY zero at the centre of XY travel and work Z0 within the Z travel; the real homed offsets were not read.
+
+## What was checked this run, and what was not
+
+Checked (OBSERVED, this session, Python 3.14.8, Linux):
+
+- 24 unit tests pass, including a watertight-edge check and signed-volume check on the STL, arc-radius equality, and out-of-bounds detection cases.
+- `cli.py demo` on the synthetic fixture: 20 rings x 24 bins, 1920 STL triangles, 4260 G-code lines, dry run `ok: True`, 0 violations, 170 arcs with radius error 0.000000 mm, extents X/Y +/-77.386 mm, Z -97.500 .. +5.000 mm inside the DIY-CNC travel box (1524 x 1016 x 152.4 mm).
+
+Not checked (UNTESTED / VOID):
+
+- No real limb scan or measurement was used; only the synthetic fixture.
+- The STL was parsed by this module's own strict ASCII reader; it was not opened in a third-party viewer.
+- The G-code was dry-run only by `sim.py` (bounds, arcs, feed); it was not run in an independent G-code simulator, on LinuxCNC, or on the machine.
+- No structural test was run (see `TEST_PLAN.md`).
+- No pocket or recess for EMG pads was generated; see `emg_pads.md`.
