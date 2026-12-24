@@ -22,7 +22,7 @@ import heapq
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List, Tuple
+from typing import Dict, List, Sequence, Tuple
 
 _WORD = re.compile(r"([A-Za-z])\s*([-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))")
 
@@ -387,6 +387,8 @@ def simulate_stock(
     arc_sample_deg: float = 2.0,
     depth_scan_step_mm: float = 0.5,
     form_skin_tol_mm: float = 0.1,
+    form_theta_step_deg: float = 0.5,
+    form_angles_deg: Sequence[float] = (),
 ) -> StockResult:
     """Check axial engagement, rapid height and final coverage against a stock model.
 
@@ -408,17 +410,26 @@ def simulate_stock(
 
     form_skin_tol_mm is the skin that may stay on the form: 0.1 mm. gcode.py
     finishes in straight 5 degree moves, and where a coarse scan leaves an
-    inside corner between two of them it really leaves up to 0.09 mm by this
-    reading. It never covers more than half of what lies between form and
+    inside corner between two of them, metal really stays there. Strong ovals
+    scanned at 5 to 11 angles can leave more than 0.1 mm and are refused. The
+    allowance never covers more than half of what lies between form and
     billet edge, so an untouched ring is refused however narrow it is.
     max_form_skin_mm reports what was found.
 
+    The form is read across each angular bin, both edges included, at steps of
+    form_theta_step_deg or less, and at every angle in form_angles_deg; the
+    lowest reading in the bin counts. Pass the angles where the form has corners
+    (gcode.py passes the scan angles): a form that runs straight between them is
+    then read exactly. Without them, a valley narrower than the step (0.5
+    degrees, 0.35 mm of arc at radius 40) can lie between two readings unseen.
+
     Still coarse: an angular bin counts as cleared at a radius when a tool
-    position reaches any part of it, and the form is read at the bin centre, so
-    the peak of a skin inside a bin can be higher than reported.
+    position reaches any part of it.
     """
     if tool_diameter_mm <= 0 or stock_radius_mm <= 0 or stock_height_mm <= 0:
         raise ValueError("stock dimensions and tool diameter must be positive")
+    if form_theta_step_deg <= 0:
+        raise ValueError("form_theta_step_deg must be positive")
     a = tool_diameter_mm / 2.0
     dr = radial_bin_mm
     nr = int(math.ceil((stock_radius_mm + a + 1.0) / dr))
@@ -610,6 +621,14 @@ def simulate_stock(
     coverage_violations = 0
     nd = max(2, int(math.ceil(stock_height_mm / depth_scan_step_mm)) + 1)
     zgrid = [stock_height_mm * k / (nd - 1) for k in range(nd)]
+    n_read = int(math.ceil(dth / form_theta_step_deg - 1e-9))
+    # the bin centre comes first, so it is the one reported when readings tie
+    readings = [
+        [(j + 0.5) * dth] + [(j + i / n_read) * dth % 360.0 for i in range(n_read + 1)]
+        for j in range(nt)
+    ]
+    for angle in form_angles_deg:
+        readings[int(angle % 360.0 / dth) % nt].append(angle % 360.0)
     for j in range(nt):
         theta = (j + 0.5) * dth
         clear = _clear_depths(spans[j], stock_radius_mm)
@@ -622,7 +641,9 @@ def simulate_stock(
             )
         worst = None
         for d in zgrid:
-            form = surface_radius_at(d, theta)
+            form, at = min(
+                ((surface_radius_at(d, a), a) for a in readings[j]), key=lambda t: t[0]
+            )
             ring = stock_radius_mm - form
             if ring <= 1e-9:
                 continue
@@ -641,21 +662,21 @@ def simulate_stock(
                     got = depth
                     break
             if worst is None or d - got > worst[0]:
-                worst = (d - got, d, got, form)
+                worst = (d - got, d, got, form, at)
         if worst is None:
             continue
-        short, d, got, form = worst
+        short, d, got, form, at = worst
         if short > res.max_coverage_shortfall_mm:
             res.max_coverage_shortfall_mm = short
             res.max_shortfall_detail = (
-                f"form radius {form:.3f} mm, theta {theta:.1f} deg: clear out to the billet "
+                f"form radius {form:.3f} mm, theta {at:.1f} deg: clear out to the billet "
                 f"edge down to {got:.3f} mm, material outside the form reaches {d:.3f} mm deep"
             )
         if short > coverage_tol_mm + 1e-6 and coverage_violations < _COVERAGE_VIOLATION_CAP:
             coverage_violations += 1
             res.violations.append(
                 f"material left outside the form between radius {form:.3f} mm and the billet edge "
-                f"{stock_radius_mm:.3f} mm, theta {theta:.1f} deg: cleared to {got:.3f} mm, needs "
+                f"{stock_radius_mm:.3f} mm, theta {at:.1f} deg: cleared to {got:.3f} mm, needs "
                 f"{d:.3f} mm (short by {short:.3f} mm, tolerance {coverage_tol_mm:.3f} mm)"
             )
     res.stock_volume_mm3 = math.pi * stock_radius_mm ** 2 * stock_height_mm

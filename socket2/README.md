@@ -65,7 +65,7 @@ LinuxCNC run, no machine cut, no third-party STL viewer, no structural test.
 - `sim.py` — two dry-run checkers: bounds/arcs/feeds (`simulate`) and stock-aware engagement/rapid-height/coverage (`simulate_stock`). Build step 4b check.
 - `fixtures.py` — synthetic limb-like test data (PROPOSED fixture, not a limb, not a scan).
 - `cli.py` — command line: `capture`, `rectify`, `stl`, `gcode`, `sim`, `demo`.
-- `tests/test_socket2.py` — standard-library `unittest` suite (44 tests).
+- `tests/test_socket2.py` — standard-library `unittest` suite (47 tests).
 - `TEST_PLAN.md` — build step 5: structural test plan (plan only, no results).
 - `emg_pads.md` — build step 6: EMG pad layout left as PROPOSED with sources; the old phi layout is not carried over.
 - `examples/synthetic_table.txt` — SYNTHETIC test table for the demo. Not fitter values.
@@ -75,7 +75,7 @@ LinuxCNC run, no machine cut, no third-party STL viewer, no structural test.
 From this `socket2/` folder, with Python 3 (standard library only):
 
 ```bash
-python3 -m unittest discover -s tests -v          # 44 tests
+python3 -m unittest discover -s tests -v          # 47 tests
 python3 cli.py demo --dir /tmp/s2demo             # synthetic fixture through every step
 python3 cli.py capture --points my_scan.csv --out profile.txt
 python3 cli.py rectify --profile profile.txt --table fitter_table.txt --out rectified.txt

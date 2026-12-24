@@ -616,6 +616,66 @@ class TestStock(unittest.TestCase):
         self.assertGreater(out["stock"].max_form_skin_mm, 0.05)
         self.assertLess(out["stock"].max_form_skin_mm, 0.1)
 
+    @staticmethod
+    def _valley(center, width, bottom, pointed=False):
+        """Form of radius 40 with one valley, `width` degrees wide, at `center`."""
+
+        def surface(depth, theta):
+            off = abs((theta - center + 180.0) % 360.0 - 180.0) / (width / 2.0)
+            if off >= 1.0:
+                return 40.0
+            return 40.0 - bottom * (1.0 - off if pointed else 1.0)
+
+        return surface
+
+    def test_valley_in_the_form_between_bin_centres_is_refused(self):
+        # Grok review B-EDGE: the program for a plain 40 mm form, checked against
+        # a form with a valley that no 5 degree bin centre reads.
+        prof = uniform_profile(n_z=2, n_theta=8, radius=40.0, z0=0.0, z1=12.0)
+        text = gcode_mod.generate_mould_gcode(prof)["gcode"]
+        kw = dict(stock_radius_mm=40.5)
+        self.assertTrue(self._res(text, **kw).ok)
+        for center, width, bottom, pointed in (
+            (0.0, 4.0, 1.0, False),
+            (0.0, 4.0, 1.0, True),
+            (0.0, 4.0, 5.0, False),
+            (0.0, 4.0, 0.2, False),
+            (45.0, 3.0, 0.5, False),
+            (355.0, 1.0, 0.5, True),
+            (201.3, 0.6, 0.5, False),
+        ):
+            with self.subTest(center=center, width=width, bottom=bottom, pointed=pointed):
+                form = self._valley(center, width, bottom, pointed)
+                res = self._res(text, surface_radius_at=form, **kw)
+                self.assertFalse(res.ok)
+                self.assertGreater(res.max_form_skin_mm, 0.1)
+
+    def test_valley_narrower_than_the_reading_step_needs_its_angle(self):
+        # The limit that is left: 0.4 degrees wide, between readings 0.5 apart.
+        prof = uniform_profile(n_z=2, n_theta=8, radius=40.0, z0=0.0, z1=12.0)
+        text = gcode_mod.generate_mould_gcode(prof)["gcode"]
+        kw = dict(stock_radius_mm=40.5, surface_radius_at=self._valley(0.25, 0.4, 1.0))
+        self.assertTrue(self._res(text, **kw).ok)
+        self.assertFalse(self._res(text, form_theta_step_deg=0.25, **kw).ok)
+        self.assertFalse(self._res(text, form_angles_deg=(0.25,), **kw).ok)
+
+    def test_generator_refuses_its_own_unreachable_valley(self):
+        # One scan angle 1 mm low. The finishing moves are 5 degrees apart: they
+        # pass by the valley at 4 or 1 degrees, and reach it at 15.
+        for n_theta, j, ok in ((90, 1, False), (360, 1, False), (24, 1, True)):
+            prof = capture.LimbProfile(
+                zs=[0.0, 12.0],
+                thetas_deg=[k * 360.0 / n_theta for k in range(n_theta)],
+                radii=[[39.0 if k == j else 40.0 for k in range(n_theta)] for _ in range(2)],
+            )
+            with self.subTest(n_theta=n_theta):
+                if ok:
+                    self.assertTrue(gcode_mod.generate_mould_gcode(prof)["stock"].ok)
+                else:
+                    with self.assertRaises(gcode_mod.GcodeError) as cm:
+                        gcode_mod.generate_mould_gcode(prof)
+                    self.assertIn("material left outside the form", str(cm.exception))
+
     def test_pass_ending_on_the_billet_edge_survives_rounding(self):
         # The outermost roughing pass ends on the billet edge, and its rounded
         # coordinates can stop up to 0.0007 mm short of it. Billets are 0.5 mm
