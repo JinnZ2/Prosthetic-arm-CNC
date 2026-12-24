@@ -328,6 +328,7 @@ def generate_mould_gcode(
         max_engagement_mm=p.rough_stepdown_mm,
         surface_radius_at=surface_at,
         coverage_tol_mm=p.finish_stepover_mm,
+        form_angles_deg=profile.thetas_deg,
     )
     if not stock_res.ok:
         raise GcodeError(
