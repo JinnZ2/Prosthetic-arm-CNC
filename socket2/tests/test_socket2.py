@@ -486,6 +486,155 @@ class TestStock(unittest.TestCase):
         self.assertTrue(any("material left outside the form" in v for v in res.violations))
         self.assertGreater(res.max_coverage_shortfall_mm, 10.0)
 
+    EMPTY = "G21\nG90\nG0 Z5.0\nM30\n"
+
+    def _ring(self, text, billet, form, **kw):
+        return self._res(
+            text, stock_radius_mm=billet, surface_radius_at=lambda depth, theta: form, **kw
+        )
+
+    def _ring_cut(self, rho):
+        """Ramp and full circle to 6 mm, then to 12 mm, tool centre at radius rho."""
+        out = ["G21", "G90", "G0 Z5.0"]
+        floor = 0.0
+        for depth in (6.0, 12.0):
+            out += [f"G0 X{rho:.3f} Y0.000", f"G0 Z{-floor:.3f}"]
+            for k in range(1, 73):
+                th = math.radians(5 * k)
+                z = -(floor + (depth - floor) * k / 72)
+                out.append(f"G1 X{rho * math.cos(th):.4f} Y{rho * math.sin(th):.4f} Z{z:.4f}")
+            out += [
+                f"G2 X{-rho:.3f} Y0.000 I{-rho:.3f} J0.000",
+                f"G2 X{rho:.3f} Y0.000 I{rho:.3f} J0.000",
+                "G0 Z5.0",
+            ]
+            floor = depth
+        return "\n".join(out) + "\nM30\n"
+
+    def _assert_ring_left(self, res, short=12.0):
+        self.assertFalse(res.ok)
+        self.assertTrue(any("material left outside the form" in v for v in res.violations))
+        self.assertGreaterEqual(res.max_coverage_shortfall_mm, short - 1e-6)
+
+    def test_only_the_straddling_cell_lies_outside_the_form(self):
+        # GPT review C3: here no ordinary cell can give the refusal instead.
+        self._assert_ring_left(self._ring(self.EMPTY, 47.749, 47.600))
+
+    def test_thin_ring_generated_passes_and_empty_is_refused(self):
+        # GPT review C4: form 47.80 and billet 47.95 share one 0.5 mm cell.
+        prof = uniform_profile(n_z=2, n_theta=8, radius=47.80, z0=0.0, z1=12.0)
+        out = gcode_mod.generate_mould_gcode(
+            prof, gcode_mod.MouldParams(radial_allowance_mm=0.15)
+        )
+        ring = math.pi * 12.0 * (47.95 ** 2 - 47.80 ** 2)
+        for dr in (0.5, 0.25, 0.1, 0.05):
+            with self.subTest(radial_bin_mm=dr):
+                done = self._ring(out["gcode"], 47.95, 47.80, radial_bin_mm=dr)
+                self.assertTrue(done.ok, done.violations[:2])
+                self.assertAlmostEqual(done.cleared_volume_mm3, ring, delta=1.0)
+                self._assert_ring_left(self._ring(self.EMPTY, 47.95, 47.80, radial_bin_mm=dr))
+
+    def test_much_narrower_rings(self):
+        for width in (0.05, 0.01, 0.003, 0.0025, 0.001, 0.00001):
+            with self.subTest(width=width):
+                self._assert_ring_left(self._ring(self.EMPTY, 47.95, 47.95 - width))
+                prof = uniform_profile(n_z=2, n_theta=8, radius=47.95 - width, z0=0.0, z1=12.0)
+                out = gcode_mod.generate_mould_gcode(
+                    prof, gcode_mod.MouldParams(radial_allowance_mm=width)
+                )
+                self.assertTrue(out["stock"].ok)
+
+    def test_no_ring_needs_no_cut(self):
+        for dr in (0.5, 0.25, 0.1, 0.05):
+            with self.subTest(radial_bin_mm=dr):
+                res = self._ring(self.EMPTY, 47.95, 47.95, radial_bin_mm=dr)
+                self.assertTrue(res.ok, res.violations[:2])
+                self.assertEqual(res.max_coverage_shortfall_mm, 0.0)
+
+    def test_partly_cleared_outer_ring_is_refused(self):
+        # (billet, form, inner edge of the tool): part of the ring stays in.
+        for billet, form, inner in ((47.95, 47.80, 47.90), (47.60, 47.30, 47.45)):
+            with self.subTest(billet=billet, form=form, inner=inner):
+                # the 5 degree ramp chords sag 0.05 mm and clear the first
+                # 6 mm on their way, so only the second 6 mm is certain
+                left = self._ring(self._ring_cut(inner + 6.0), billet, form)
+                self._assert_ring_left(left, short=5.9)
+                whole = self._ring(self._ring_cut(form + 6.0), billet, form)
+                self.assertTrue(whole.ok, whole.violations[:2])
+
+    def test_skin_on_the_form_is_refused_on_every_grid(self):
+        # Billet 45, form 40.30. The tool stops short of the form by `skin`.
+        for dr in (0.5, 0.25, 0.1, 0.05):
+            for skin, ok in ((0.2, False), (0.11, False), (0.09, True), (0.0, True)):
+                with self.subTest(radial_bin_mm=dr, skin=skin):
+                    res = self._ring(self._ring_cut(46.30 + skin), 45.0, 40.30, radial_bin_mm=dr)
+                    self.assertEqual(res.ok, ok, res.violations[:1])
+
+    def test_skin_is_found_wherever_the_form_sits_in_a_cell(self):
+        for k in range(10):
+            form = 40.0 + 0.05 * k
+            with self.subTest(form=form):
+                self.assertFalse(self._ring(self._ring_cut(form + 6.2), 45.0, form).ok)
+                self.assertTrue(self._ring(self._ring_cut(form + 6.0), 45.0, form).ok)
+
+    def test_fin_between_two_passes_is_refused(self):
+        inner = self._ring_cut(46.0).replace("M30\n", "")
+        fin = self._ring(inner + self._ring_cut(58.1), 60.0, 40.0)
+        self.assertFalse(fin.ok)
+        self.assertTrue(any("material left outside the form" in v for v in fin.violations))
+        joined = self._ring(inner + self._ring_cut(57.9), 60.0, 40.0)
+        self.assertTrue(joined.ok, joined.violations[:2])
+
+    def test_missing_finish_passes_are_refused_at_the_depth_they_miss(self):
+        # Tapered form, 0.2 mm allowance: without its finish passes the roughing
+        # allowance stays on, at the bottom only or everywhere.
+        prof = uniform_profile(n_z=2, n_theta=8, radius=42.0, z0=0.0, z1=24.0)
+        prof.radii[0] = [41.9] * 8
+        text = gcode_mod.generate_mould_gcode(
+            prof, gcode_mod.MouldParams(radial_allowance_mm=0.2)
+        )["gcode"]
+        kw = dict(
+            stock_radius_mm=42.2,
+            stock_height_mm=24.0,
+            surface_radius_at=lambda depth, theta: 41.9 + 0.1 * depth / 24.0,
+        )
+        self.assertTrue(self._res(text, **kw).ok)
+        for marker in ("(finish depth 0.000", "(finish depth 18.000"):
+            with self.subTest(cut_off_at=marker):
+                res = self._res(text[: text.index(marker)], **kw)
+                self.assertFalse(res.ok)
+                self.assertGreater(res.max_form_skin_mm, 0.1)
+
+    def test_inside_corner_between_finishing_moves_is_allowed_and_reported(self):
+        # Eight scan angles put an inside corner at 112.5 degrees, between the
+        # finishing moves at 110 and 115. The generator really leaves metal there.
+        prof = uniform_profile(n_z=2, n_theta=8, radius=34.41, z0=0.0, z1=12.0)
+        for row in prof.radii:
+            row[:] = [34.41 - 1.95 * (1 - math.cos(math.pi * j / 2)) for j in range(8)]
+        out = gcode_mod.generate_mould_gcode(prof, gcode_mod.MouldParams())
+        self.assertTrue(out["stock"].ok)
+        self.assertGreater(out["stock"].max_form_skin_mm, 0.05)
+        self.assertLess(out["stock"].max_form_skin_mm, 0.1)
+
+    def test_pass_ending_on_the_billet_edge_survives_rounding(self):
+        # The outermost roughing pass ends on the billet edge, and its rounded
+        # coordinates can stop up to 0.0007 mm short of it. Billets are 0.5 mm
+        # wider. A sweep of 40 wide ends, radius 46.5 + 0.0131 * k for k = 0 to
+        # 39, was refused at these 8 when the boundary cell was read exactly on
+        # the billet edge, and at none of the 40 now.
+        for k in (1, 2, 3, 4, 11, 12, 13, 14):
+            radius = 46.5 + 0.0131 * k
+            with self.subTest(radius=radius):
+                prof = uniform_profile(n_z=2, n_theta=8, radius=radius, z0=0.0, z1=18.0)
+                prof.radii[0] = [radius - 30.0] * 8
+                self.assertTrue(gcode_mod.generate_mould_gcode(prof)["stock"].ok)
+
+    def test_program_for_a_smaller_billet_is_refused_on_a_wider_one(self):
+        prof = uniform_profile(n_z=2, n_theta=8, radius=47.0, z0=0.0, z1=12.0)
+        text = gcode_mod.generate_mould_gcode(prof)["gcode"]
+        self.assertTrue(self._ring(text, 47.5, 47.0).ok)
+        self._assert_ring_left(self._ring(text, 60.0, 47.0))
+
     def test_wide_oval_is_refused(self):
         # cross-section spread wider than the tool: finishing cannot reach the
         # roughing staircase at narrow angles, so the generator refuses

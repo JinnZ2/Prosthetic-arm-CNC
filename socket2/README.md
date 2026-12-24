@@ -41,7 +41,9 @@ table, safety gates and test plan are kept.
 - **Stock-aware regression checker (`sim.simulate_stock`).** A height map on a
   polar grid (radial x angular bins) follows the tool bottom: it flags axial
   engagement above the limit, rapids below the cleared floor, and material left
-  outside the design form at the end. `generate_mould_gcode` refuses to return a
+  outside the design form at the end. That last check uses no radial grid: the
+  cut must run without a gap from the billet edge in to the form, with at most
+  0.1 mm of skin left on it (`form_skin_tol_mm`). `generate_mould_gcode` refuses to return a
   program that fails it. Tests include negative controls (a direct plunge and an
   uncleared outer band) that the bounds-only checker passes and the stock-aware
   checker rejects.
@@ -63,7 +65,7 @@ LinuxCNC run, no machine cut, no third-party STL viewer, no structural test.
 - `sim.py` — two dry-run checkers: bounds/arcs/feeds (`simulate`) and stock-aware engagement/rapid-height/coverage (`simulate_stock`). Build step 4b check.
 - `fixtures.py` — synthetic limb-like test data (PROPOSED fixture, not a limb, not a scan).
 - `cli.py` — command line: `capture`, `rectify`, `stl`, `gcode`, `sim`, `demo`.
-- `tests/test_socket2.py` — standard-library `unittest` suite (30 tests).
+- `tests/test_socket2.py` — standard-library `unittest` suite (44 tests).
 - `TEST_PLAN.md` — build step 5: structural test plan (plan only, no results).
 - `emg_pads.md` — build step 6: EMG pad layout left as PROPOSED with sources; the old phi layout is not carried over.
 - `examples/synthetic_table.txt` — SYNTHETIC test table for the demo. Not fitter values.
@@ -73,7 +75,7 @@ LinuxCNC run, no machine cut, no third-party STL viewer, no structural test.
 From this `socket2/` folder, with Python 3 (standard library only):
 
 ```bash
-python3 -m unittest discover -s tests -v          # 30 tests
+python3 -m unittest discover -s tests -v          # 44 tests
 python3 cli.py demo --dir /tmp/s2demo             # synthetic fixture through every step
 python3 cli.py capture --points my_scan.csv --out profile.txt
 python3 cli.py rectify --profile profile.txt --table fitter_table.txt --out rectified.txt
@@ -126,7 +128,7 @@ Checked (OBSERVED, this session, Python 3.14.8, Linux):
 
 - 30 unit tests pass, including a watertight-edge check and signed-volume check on the STL (inner 40 / outer 43 mm tube), a fit-surface vertex check, stock-aware negative controls (direct plunge, uncleared outer band, rapid below the cleared floor), arc-radius equality, and out-of-bounds detection cases.
 - `cli.py demo` on the synthetic fixture (2 synthetic regions): 20 rings x 24 bins, 1920 STL triangles, 5161 G-code lines, bounds dry run `ok: True`, 0 violations, 34 arcs with radius error 0.000000 mm, extents X/Y +/-53.386 mm, Z -97.500 .. +5.000 mm inside the DIY-CNC travel box (1524 x 1016 x 152.4 mm). Bounds-only cut length 26809.3 mm, rapid length 4737.4 mm, first-order cut time 34.9 min (DERIVED: length/feed, ignores acceleration, rapids, tool changes).
-- Stock-aware check on the same program: `ok: True`, 0 violations, grid 109 radial x 72 angular bins (0.5 mm x 5 deg), 31970 tool samples; max axial engagement 5.917 mm against the 6.0 mm stepdown limit (on a ramp, at depth 11.917 mm); max coverage shortfall 1.500 mm against the 2.0 mm finishing tolerance; cleared volume 236.1 cm3 of the 687.8 cm3 billet.
+- Stock-aware check on the same program: `ok: True`, 0 violations, grid 109 radial x 72 angular bins (0.5 mm x 5 deg), 31970 tool samples; max axial engagement 5.917 mm against the 6.0 mm stepdown limit (on a ramp, at depth 11.917 mm); max coverage shortfall 1.000 mm against the 2.0 mm finishing tolerance; max skin left on the form 0.000 mm; cleared volume 232.0 cm3 of the 687.8 cm3 billet.
 
 Not checked (UNTESTED / VOID):
 

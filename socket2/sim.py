@@ -18,6 +18,7 @@ does not mean the cut is safe on any machine.
 """
 from __future__ import annotations
 
+import heapq
 import math
 import re
 from dataclasses import dataclass, field
@@ -328,6 +329,7 @@ class StockResult:
     max_engagement_detail: str = ""
     max_coverage_shortfall_mm: float = 0.0
     max_shortfall_detail: str = ""
+    max_form_skin_mm: float = 0.0
     radial_bins: int = 0
     angular_bins: int = 0
     cleared_volume_mm3: float = 0.0
@@ -336,6 +338,38 @@ class StockResult:
 
 _MOVE_VIOLATION_CAP = 40
 _COVERAGE_VIOLATION_CAP = 40
+
+# Every tool position is credited this much beyond its true edge, in and out.
+# Generated programs carry three decimals, so a pass meant to end on the form or
+# on the billet edge can land up to about 0.0007 mm to one side of it.
+EDGE_SLACK_MM = 0.001
+
+
+def _clear_depths(spans: List[Tuple[float, float, float]], outer: float) -> List[Tuple[float, float]]:
+    """Depth that is clear all the way in from the billet edge, without a grid.
+
+    spans are (inner radius, outer radius, depth) of single tool positions along
+    one angular bin. Returns [(r, depth), ...], r falling: everything from r out
+    to `outer` is cleared to at least depth. Depth falls along the list too.
+    """
+    # deepest first, extend the union that is connected to the billet edge
+    out: List[Tuple[float, float]] = []
+    reach = outer
+    waiting: List[Tuple[float, float]] = []  # heap on -outer radius
+    for lo, hi, depth in sorted(spans, key=lambda t: -t[2]):
+        heapq.heappush(waiting, (-hi, lo))
+        moved = False
+        while waiting and -waiting[0][0] >= reach:
+            inner = heapq.heappop(waiting)[1]
+            if inner < reach:
+                reach = inner
+                moved = True
+        if moved:
+            if out and out[-1][1] == depth:
+                out[-1] = (reach, depth)
+            else:
+                out.append((reach, depth))
+    return out
 
 
 def simulate_stock(
@@ -352,20 +386,36 @@ def simulate_stock(
     sample_step_mm: float = 1.0,
     arc_sample_deg: float = 2.0,
     depth_scan_step_mm: float = 0.5,
+    form_skin_tol_mm: float = 0.1,
 ) -> StockResult:
     """Check axial engagement, rapid height and final coverage against a stock model.
 
     surface_radius_at(depth_mm, theta_deg) -> float gives the design surface
     radius (the mould form, no allowance) at a depth below the stock top and
-    an angle. Coverage requires every bin outside that surface to be cleared
-    to its depth within coverage_tol_mm.
+    an angle. Coverage requires everything outside that surface, out to the
+    billet edge, to be cleared to its depth within coverage_tol_mm.
 
-    Billet membership uses positive radial-cell area, not just the bin centre:
-    a cell [r_lo, r_hi] belongs to the billet when r_lo < stock_radius_mm.
-    Thus a cell straddling the physical boundary remains in scope even when
-    its centre is outside. For cutting coverage and final residual evaluation,
-    that boundary cell uses the same sample radius, min(cell_centre, billet
-    radius); interior cells use their centres. Cells entirely outside are air.
+    Two models run side by side:
+
+    * Engagement and rapid height use the radial grid. A cell belongs to the
+      billet when its inner edge is inside the billet radius. Cells are sampled
+      at their centres, the outermost one just inside the billet edge.
+    * Final coverage uses no radial grid. The radii each tool position clears
+      are kept per angular bin, and their union must run without a gap from the
+      form to the billet edge, at every scanned depth. A ring at the billet
+      edge, a skin against the form or a fin between two passes is therefore
+      seen whatever its width and whatever radial_bin_mm is.
+
+    form_skin_tol_mm is the skin that may stay on the form: 0.1 mm. gcode.py
+    finishes in straight 5 degree moves, and where a coarse scan leaves an
+    inside corner between two of them it really leaves up to 0.09 mm by this
+    reading. It never covers more than half of what lies between form and
+    billet edge, so an untouched ring is refused however narrow it is.
+    max_form_skin_mm reports what was found.
+
+    Still coarse: an angular bin counts as cleared at a radius when a tool
+    position reaches any part of it, and the form is read at the bin centre, so
+    the peak of a skin inside a bin can be higher than reported.
     """
     if tool_diameter_mm <= 0 or stock_radius_mm <= 0 or stock_height_mm <= 0:
         raise ValueError("stock dimensions and tool diameter must be positive")
@@ -378,13 +428,37 @@ def simulate_stock(
     res = StockResult(radial_bins=nr, angular_bins=nt)
     move_violations = 0
 
+    spans: List[List[Tuple[float, float, float]]] = [[] for _ in range(nt)]
+
+    def record_span(x: float, y: float, d: float):
+        """Keep the radii this tool position clears to depth d, per angular bin."""
+        rp = math.hypot(x, y)
+        if rp - a > stock_radius_mm + EDGE_SLACK_MM:
+            return
+        phi = math.degrees(math.atan2(y, x)) % 360.0
+        reach = 180.0 if rp <= a else math.degrees(math.asin(a / rp))
+        j0 = int(math.floor((phi - reach) / dth))
+        j1 = int(math.floor((phi + reach) / dth))
+        for jj in range(j0, min(j1, j0 + nt - 1) + 1):
+            # nearest angle inside the bin, the same rule covered() applies
+            off = math.radians(max(0.0, jj * dth - phi, phi - (jj + 1) * dth))
+            side = rp * math.sin(off)
+            if side > a:
+                continue
+            half = math.sqrt(a * a - side * side)
+            mid = rp * math.cos(off)
+            if mid + half > 0.0:
+                spans[jj % nt].append((mid - half - EDGE_SLACK_MM, mid + half + EDGE_SLACK_MM, d))
+
     def in_billet(ir: int) -> bool:
         """True when radial cell ir has positive area inside the billet."""
         return ir * dr < stock_radius_mm
 
     def cell_sample_radius(ir: int) -> float:
-        """Shared cutting/coverage radius, clamped at a straddled boundary."""
-        return min((ir + 0.5) * dr, stock_radius_mm)
+        """Cell centre; in the outermost billet cell, just inside the billet edge."""
+        if (ir + 1) * dr >= stock_radius_mm:
+            return max(ir * dr, stock_radius_mm - EDGE_SLACK_MM)
+        return (ir + 0.5) * dr
 
     def covered(x: float, y: float):
         rp = math.hypot(x, y)
@@ -421,9 +495,11 @@ def simulate_stock(
         d = -z
         if d <= 1e-12:
             return
+        if cutting:
+            record_span(x, y, d)
         for ir, jj in covered(x, y):
             h = H[ir][jj]
-            rc = (ir + 0.5) * dr
+            rc = cell_sample_radius(ir)
             if cutting:
                 eng = d - h
                 if eng > res.max_engagement_mm:
@@ -529,42 +605,59 @@ def simulate_stock(
                     )
         pos = target
 
-    # ---- coverage: every bin outside the design surface must be cleared ----
+    # ---- coverage: everything outside the design surface must be cleared ----
+    # Judged on the recorded tool positions, not on the radial grid.
     coverage_violations = 0
     nd = max(2, int(math.ceil(stock_height_mm / depth_scan_step_mm)) + 1)
     zgrid = [stock_height_mm * k / (nd - 1) for k in range(nd)]
-    surf = [
-        [surface_radius_at(d, (j + 0.5) * dth) for d in zgrid] for j in range(nt)
-    ]
-    for ir in range(nr):
-        if not in_billet(ir):
-            break
-        rc = cell_sample_radius(ir)
-        r_lo = ir * dr
-        r_hi = min((ir + 1) * dr, stock_radius_mm)
-        ring_area = math.pi * (r_hi * r_hi - r_lo * r_lo) / nt
-        for j in range(nt):
-            row = surf[j]
-            d_star = 0.0
-            for k in range(nd):
-                if row[k] < rc - 1e-9:
-                    d_star = zgrid[k]
-            h = H[ir][j]
-            res.cleared_volume_mm3 += min(h, stock_height_mm) * ring_area
-            short = d_star - h
-            if short > res.max_coverage_shortfall_mm:
-                res.max_coverage_shortfall_mm = short
-                res.max_shortfall_detail = (
-                    f"radius {rc:.2f} mm, theta {((j + 0.5) * dth):.1f} deg: cleared to "
-                    f"{h:.3f} mm, material outside the form reaches {d_star:.3f} mm deep"
-                )
-            if short > coverage_tol_mm + 1e-6 and coverage_violations < _COVERAGE_VIOLATION_CAP:
-                coverage_violations += 1
-                res.violations.append(
-                    f"material left outside the form at radius {rc:.2f} mm, theta "
-                    f"{((j + 0.5) * dth):.1f} deg: cleared to {h:.3f} mm, needs "
-                    f"{d_star:.3f} mm (short by {short:.3f} mm, tolerance {coverage_tol_mm:.3f} mm)"
-                )
+    for j in range(nt):
+        theta = (j + 0.5) * dth
+        clear = _clear_depths(spans[j], stock_radius_mm)
+        for k in range(1, nd):
+            mid = (zgrid[k - 1] + zgrid[k]) / 2.0
+            r = min([stock_radius_mm] + [r_in for r_in, depth in clear if depth >= mid])
+            r = min(stock_radius_mm, max(r, surface_radius_at(mid, theta)))
+            res.cleared_volume_mm3 += (
+                math.pi * (stock_radius_mm ** 2 - r * r) / nt * (zgrid[k] - zgrid[k - 1])
+            )
+        worst = None
+        for d in zgrid:
+            form = surface_radius_at(d, theta)
+            ring = stock_radius_mm - form
+            if ring <= 1e-9:
+                continue
+            need = d - coverage_tol_mm - 1e-6
+            if need > 0.0:
+                r = stock_radius_mm
+                for r_in, depth in clear:
+                    if depth < need:
+                        break
+                    r = r_in
+                res.max_form_skin_mm = max(res.max_form_skin_mm, min(r - form, ring))
+            limit = form + min(form_skin_tol_mm, ring / 2.0)
+            got = 0.0
+            for r_in, depth in clear:
+                if r_in <= limit:
+                    got = depth
+                    break
+            if worst is None or d - got > worst[0]:
+                worst = (d - got, d, got, form)
+        if worst is None:
+            continue
+        short, d, got, form = worst
+        if short > res.max_coverage_shortfall_mm:
+            res.max_coverage_shortfall_mm = short
+            res.max_shortfall_detail = (
+                f"form radius {form:.3f} mm, theta {theta:.1f} deg: clear out to the billet "
+                f"edge down to {got:.3f} mm, material outside the form reaches {d:.3f} mm deep"
+            )
+        if short > coverage_tol_mm + 1e-6 and coverage_violations < _COVERAGE_VIOLATION_CAP:
+            coverage_violations += 1
+            res.violations.append(
+                f"material left outside the form between radius {form:.3f} mm and the billet edge "
+                f"{stock_radius_mm:.3f} mm, theta {theta:.1f} deg: cleared to {got:.3f} mm, needs "
+                f"{d:.3f} mm (short by {short:.3f} mm, tolerance {coverage_tol_mm:.3f} mm)"
+            )
     res.stock_volume_mm3 = math.pi * stock_radius_mm ** 2 * stock_height_mm
     res.ok = not res.violations
     return res
@@ -590,6 +683,7 @@ def format_stock_report(res: StockResult) -> str:
         f"max coverage shortfall mm: {res.max_coverage_shortfall_mm:.3f}"
         + (f" ({res.max_shortfall_detail})" if res.max_shortfall_detail else "")
     )
+    lines.append(f"max skin left on the form mm: {res.max_form_skin_mm:.3f}")
     lines.append(
         f"grid: {res.radial_bins} radial x {res.angular_bins} angular bins, {res.samples} tool samples; "
         f"cleared volume {res.cleared_volume_mm3 / 1000.0:.1f} cm3 of stock {res.stock_volume_mm3 / 1000.0:.1f} cm3"
