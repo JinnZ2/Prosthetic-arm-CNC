@@ -29,6 +29,54 @@ passes a structural test and a clinician fits it.
   Whether it gives a socket-specific test for an upper-limb socket: VOID, the
   full text was not read.
 
+Note 2026-12-28 (replacement for the upper-limb line above, by
+Perplexity (GLM 5.3)): the upper-limb line reads as follows.
+
+- **Upper limb**: no dedicated upper-limb socket structural strength
+  standard is known to this record. The general standard, ISO 22523
+  (External limb prostheses and external orthoses — Requirements and
+  test methods), handles upper-limb devices in clause 4.4.4: the
+  manufacturer selects the strength category (fatigue, proof or
+  ultimate), the test method and the loading level, and records the
+  justification in the technical documentation. ISO 22523:2006's Annex A
+  (informative) gives guidance on methods of determining the strength
+  of upper-limb prosthetic devices: the contents page shows it defines
+  test sample segment lengths, five test configurations (tests 1-5)
+  and a table of the number of tests and test samples required
+  (Figures A.1-A.5, Table A.1). Read at preview/contents depth only;
+  its loads, cycles and pass criteria were NOT read and are not
+  quoted here. The draft second edition (ISO/DIS 22523.2:2026, voting
+  2026-02-26 to 2026-04-23) keeps Annex A informative with the same
+  title and keeps 4.4.4's manufacturer-specified approach; its stated
+  changes touch documentation, biocompatibility and the former Annex
+  B, not the upper-limb guidance.
+  Outside ISO, the AOPA Socket Guidance Workgroup (formed 2020,
+  includes ISO/TC 168 WG3 members) states no standardized methods
+  exist for socket structural integrity; its 2023 discussion paper
+  covers transtibial sockets and names upper-limb socket testing
+  knowledge as limited and an open gap. Later workgroup output so far
+  is lower-limb (mock limb shapes for transtibial testing).
+  Consequence for this plan: Annex A is guidance for prosthetic
+  devices chosen and justified by the tester-as-manufacturer, not a
+  socket-specific pass/fail standard. Before any test, read Annex A in
+  full, decide the strength category and loading level, and record the
+  justification. No loads, cycles or pass numbers are quoted here.
+  The hold stands: nothing made from this code is for wear until it
+  passes a structural test and a clinician fits it.
+
+  Sources read 2026-12-28: ISO 22523:2006 preview,
+  https://cdn.standards.iteh.ai/samples/37546/567be825d0214ee4b43dddc541b534ef/ISO-22523-2006.pdf
+  (contents, 4.4.4, Annex A figure/table list); oSIST prEN ISO
+  22523:2026 preview,
+  https://cdn.standards.iteh.ai/samples/sist/osist-pren-iso-22523-2026/b101a499bf5446dcaf2018348f190e46/osist-pren-iso-22523-2026.pdf
+  (Foreword main changes, 4.4.4); Gariboldi et al., Mechanical
+  testing of transtibial prosthetic sockets: A discussion paper from
+  the AOPA Socket Guidance Workgroup, Prosthet Orthot Int 2023;47:3-12,
+  https://pmc.ncbi.nlm.nih.gov/articles/PMC9945567/ (four domains,
+  upper-limb gap statement); Consensus-based definition of critical
+  mock limb shapes for mechanical testing of transtibial prosthetic
+  sockets, 2025, https://pubmed.ncbi.nlm.nih.gov/43153690/
+
 The repository this order sits in is named "Prosthetic-arm-CNC" (arm, upper
 limb), so the upper-limb line is the one that applies unless the fitter says
 otherwise. Whoever runs the test reads the standard in full first; this plan
