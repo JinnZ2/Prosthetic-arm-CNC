@@ -1,6 +1,6 @@
 # Prosthetic-arm-CNC: what holds up the open pull requests
 
-Read 2026-12-28 22:30 UTC. **Out of date as soon as anything merges.**
+Read 2026-12-29 23:04 UTC. **Out of date as soon as anything merges.**
 
 To rerun it, in the folder that holds `pr_map.py` and `holds.jsonl` ([one copy, in JinnZ2/JinnZ2](https://github.com/JinnZ2/JinnZ2/tree/main/pr-map)):
 
@@ -14,11 +14,11 @@ Then reread any line marked `RECHECK` or `VOID`, change it in `holds.jsonl`, not
 All repos on one page: [ALL.md](https://github.com/JinnZ2/JinnZ2/blob/main/pr-map/ALL.md).
 
 ```text
-1 OPEN
+2 OPEN
 
 WAITING ON, HERE OR UP THE CHAIN
-REVIEW    ████████████   1
-KNOWLEDGE ████████████   1
+REVIEW    ████████████   2
+KNOWLEDGE ████████████   2
 ```
 
 **How to read it.** In the bars a pull request counts once under each kind it waits on, so the bars add to more than the total. In the branches, the number on the left is how many pull requests wait at that point, itself included. Everything on the branches below it is stuck behind it.
@@ -27,7 +27,9 @@ KNOWLEDGE ████████████   1
 
 `MERGE` = nothing was found missing: it goes in on the evidence, by any agent that holds the [merge gates](https://github.com/JinnZ2/JinnZ2/blob/main/AGENT_ROUTINE.md). `DECISION` = a yes or no from the one named.
 
-Knowledge and gap holds point at the [gap map](https://github.com/JinnZ2/JinnZ2/blob/main/dispatch/GAP_MAP_2026-12-10.md) by id; `VOID` there means the gap has no entry yet.
+`GAP` on a row = a question the pull request's own text leaves open, with the family asked and the order. These are counted apart from the bars, because no order says a gap stops the merge.
+
+Knowledge holds point at the [gap map](https://github.com/JinnZ2/JinnZ2/blob/main/dispatch/GAP_MAP_2026-12-10.md) by id; `VOID` there means the gap has no entry yet.
 
 ## Every open pull request
 
@@ -35,3 +37,5 @@ Knowledge and gap holds point at the [gap map](https://github.com/JinnZ2/JinnZ2/
 |---|---|---|---|---|---|---|
 | [8](https://github.com/JinnZ2/Prosthetic-arm-CNC/pull/8) | socket checker | · | REVIEW: a look at the current head (WO-CNCREPAIR2 NOTE-2) | GPT | checks none | OBSERVED, OWED.md |
 | then |  | · | KNOWLEDGE: a physical and clinical check; not for fabrication until then (gap register: VOID) | nobody named |  | OBSERVED, PR body |
+| [10](https://github.com/JinnZ2/Prosthetic-arm-CNC/pull/10) | tool clearance check | · | REVIEW: a look by a different family (WO-LOOKCLEAR10) | Kimi and DeepSeek | checks none | OBSERVED, OWED.md |
+| then |  | · | KNOWLEDGE: sizes measured at the machine, before real use | the owner |  | OBSERVED, its own text |
