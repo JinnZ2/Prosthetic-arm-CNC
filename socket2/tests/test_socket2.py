@@ -676,6 +676,98 @@ class TestStock(unittest.TestCase):
                         gcode_mod.generate_mould_gcode(prof)
                     self.assertIn("material left outside the form", str(cm.exception))
 
+    @staticmethod
+    def _oval(n_theta, amplitude, top=0.0):
+        """An oval read at n_theta scan angles; its narrow end is `top` smaller."""
+        th = [k * 360.0 / n_theta for k in range(n_theta)]
+        row = [40.0 + amplitude * math.cos(2 * math.radians(t)) for t in th]
+        return capture.LimbProfile(
+            zs=[0.0, 12.0], thetas_deg=th, radii=[[r - top for r in row], row]
+        )
+
+    def test_cut_at_another_angle_does_not_stand_in_for_a_corner(self):
+        # GPT review NOTE-2: at 282.857 and 278.182 degrees the first two leave
+        # a point 0.101 mm outside the form uncut. The tool passes 6.0087 and
+        # 6.0097 mm from it and has a radius of 6; the same 5 degree bin is cut
+        # deeper at another angle. A little less oval, and the form is reached.
+        for n_theta, amplitude, ok in (
+            (7, 2.9, False), (11, 3.8, False), (7, 3.0, False), (5, 3.0, False),
+            (7, 2.7, True), (11, 3.5, True), (24, 3.8, True),
+        ):
+            with self.subTest(n_theta=n_theta, amplitude=amplitude):
+                prof = uniform_profile(n_z=2, n_theta=n_theta, radius=40.0, z0=0.0, z1=12.0)
+                for row in prof.radii:
+                    row[:] = [40.0 + amplitude * math.cos(2 * math.radians(t))
+                              for t in prof.thetas_deg]
+                if ok:
+                    self.assertTrue(gcode_mod.generate_mould_gcode(prof)["stock"].ok)
+                else:
+                    with self.assertRaises(gcode_mod.GcodeError) as cm:
+                        gcode_mod.generate_mould_gcode(prof)
+                    self.assertIn("material left outside the form", str(cm.exception))
+
+    def test_taper_does_not_hide_skin_behind_the_finishing_step(self):
+        # Every pass leaves the same skin in the corners. On a tapered form the
+        # pass one step higher must not stand in for the one that misses.
+        for top in (0.0, 0.5, 2.0):
+            for amplitude, ok in ((2.75, True), (3.2, False)):
+                with self.subTest(top=top, amplitude=amplitude):
+                    prof = self._oval(5, amplitude, top)
+                    if ok:
+                        self.assertTrue(gcode_mod.generate_mould_gcode(prof)["stock"].ok)
+                    else:
+                        with self.assertRaises(gcode_mod.GcodeError):
+                            gcode_mod.generate_mould_gcode(prof)
+
+    def test_wall_between_two_ends_of_a_cut_is_refused(self):
+        # A ring cut from 8 degrees round to 352: the tool, 7.5 degrees wide to
+        # each side, leaves a thin wall at 0. Both bins beside it are cut.
+        x, y = 46.0 * math.cos(math.radians(8.0)), 46.0 * math.sin(math.radians(8.0))
+        text = (
+            f"G0 Z5.000\nG0 X{x:.4f} Y{y:.4f}\nG1 Z-4.000 F300.000\n"
+            f"G3 X{x:.4f} Y{-y if gap else y:.4f} I{-x:.4f} J{-y:.4f} F1200.000\n"
+            for gap in (True, False)
+        )
+        for program, ok in zip(text, (False, True)):
+            with self.subTest(ok=ok):
+                res = self._res(
+                    program, stock_radius_mm=51.0, stock_height_mm=4.0,
+                    surface_radius_at=lambda depth, theta: 41.0,
+                )
+                self.assertEqual(res.ok, ok)
+
+    def test_clearance_follows_the_tool_path_at_the_exact_angle(self):
+        # Straight moves against points inside and outside what the tool passes
+        # over; the last one crosses the axis.
+        a, slack = 6.0, 0.002
+        for p0, p1 in (((50.0, -20.0), (45.0, 25.0)), ((46.0, 0.0), (46.0, 0.0)),
+                       ((-20.0, -5.0), (30.0, 4.0))):
+            for deg in range(0, 360, 5):
+                c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+                got = sim_mod._sweep_on_ray(*p0, *p1, a, c, s)
+                for k in range(0, 121):
+                    r = 0.5 * k
+                    ex, ey = p1[0] - p0[0], p1[1] - p0[1]
+                    length2 = ex * ex + ey * ey
+                    t = ((r * c - p0[0]) * ex + (r * s - p0[1]) * ey) / length2 if length2 else 0.0
+                    t = min(1.0, max(0.0, t))
+                    gap = math.hypot(r * c - p0[0] - t * ex, r * s - p0[1] - t * ey)
+                    inside = got is not None and got[0] <= r <= got[1]
+                    if gap < a - slack:
+                        self.assertTrue(inside, (p0, p1, deg, r))
+                    if gap > a + slack:
+                        self.assertFalse(inside, (p0, p1, deg, r))
+
+    def test_move_across_the_axis_counts_on_every_ray(self):
+        # Both ends lie outside the tool radius, the middle covers the axis.
+        text = "G0 Z5.000\nG0 X-20.000 Y-5.000\nG1 Z-2.000 F300.000\nG1 X20.000 Y-5.000\n"
+        res = self._res(
+            text, stock_radius_mm=0.9, stock_height_mm=2.0,
+            surface_radius_at=lambda depth, theta: 0.5,
+        )
+        self.assertTrue(res.ok)
+        self.assertEqual(res.max_form_skin_mm, 0.0)
+
     def test_pass_ending_on_the_billet_edge_survives_rounding(self):
         # The outermost roughing pass ends on the billet edge, and its rounded
         # coordinates can stop up to 0.0007 mm short of it. Billets are 0.5 mm
