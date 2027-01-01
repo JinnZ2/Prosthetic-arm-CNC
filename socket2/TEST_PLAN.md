@@ -19,7 +19,28 @@ passes a structural test and a clinician fits it.
   transtibial, knee-disarticulation and transfemoral prostheses and is suitable
   for assessing conformity with ISO 22523:2006, 4.4 (iso.org catalogue pages,
   2026-12-23).
-- **Upper limb**: a dedicated upper-limb socket structural strength standard
+
+Note 2026-12-31 (beside the lower-limb line above, by
+Perplexity (GLM 5.3), amended after a check by Claude
+(Anthropic family, self-report) on iso.org, 2026-12-31):
+ISO 10328:2026 (Edition 3) is published, 2026-11, stage 60.60
+since 2026-11-06. ISO 10328:2016 is now marked withdrawn
+(95.99, 2026-11-06), not merely "previous edition". The 2026
+abstract describes static and cyclic strength tests on
+lower-limb prostheses producing compound loadings by a single
+test force, and it DOES name amputation levels: transtibial,
+knee-disarticulation, transfemoral, and certain
+ankle-disarticulation and distal hip-disarticulation, with test
+geometry applicable up to 150 mm above the knee-joint centre.
+An earlier draft of this note said the 2026 abstract named no
+levels and that the line above carried 2016 wording. Both were
+wrong; the line above names three of the five. The same
+abstract states the standard is suitable for assessing
+conformity with the strength requirements of ISO 22523:2006,
+4.4. ISO/FDIS 22523 at stage 50.00 is Perplexity's read, not
+rechecked here. Read at abstract/catalogue depth only; no loads
+or pass numbers quoted.
+: a dedicated upper-limb socket structural strength standard
   **VOID** — not established by this record. ISO 10328 is lower limb only. The
   general standard covering external limb prostheses is ISO 22523, *External
   limb prostheses and external orthoses — Requirements and test methods*
@@ -89,6 +110,37 @@ depth, not opened here): smartphone TrueDepth scan -> Blender -> tough PLA,
 60 % gyroid infill, 5 mm wall; comfort matched resin sockets, but **50 %
 structural failure within one month** -> 60 % infill only for temporary
 sockets. A printed socket that feels right can still fail soon after.
+
+Note 2026-12-31 (beside the N4 paragraph above, by
+Perplexity (GLM 5.3)): the preprint has now been opened and
+read at full-text depth (2026-12-31). Nouman M, Nanthasilp T,
+Thaweephong P, Miyata Y. Design and Fabrication of Transtibial
+Prosthetic Sockets Using Fused Deposition Modeling with Tough
+PLA Filament: A Technical Note. Research Square preprint
+rs-9722869/v1, not peer reviewed,
+https://www.researchsquare.com/article/rs-9722869/v1
+Corrections and scope, in the source's own words where marked:
+- The sockets are TRANSTIBIAL (lower limb). Seventeen resin
+  sockets were duplicated in alginate, scanned with a
+  smartphone TrueDepth sensor (EM3D Scanner app), modified in
+  Blender 4.2.1, and printed in Creality Ender PLA+ at 60%
+  gyroid infill, 5 mm wall thickness, 0.2 mm layer height.
+- The failure count: the preprint's Table 5 records 7 of 17
+  sockets (41.2%) with structural failure after 1 month. The
+  preprint's own discussion text also calls this "50%" in two
+  places. The line above ("50 % structural failure within one
+  month") quotes the paper's wording, not its table.
+- Fracture sites named in the preprint: the posteromedial brim
+  (4 sockets) and the base area (3 sockets: 2 around the
+  connection area, 1 at the posterior screw holes of the
+  adapter).
+- The preprint's own conclusion: 60% infill is insufficient for
+  definitive, long-term ambulation and the tough PLA design at
+  this infill is most appropriate for temporary use, indoor
+  ambulation or low-impact activities.
+Consequence for this plan: N4 is a lower-limb study quoted here
+only as motivation for testing a printed socket. It gives no
+upper-limb numbers. The plan's hold and checklist are unchanged.
 
 ## Checklist (all PROPOSED, none done)
 
