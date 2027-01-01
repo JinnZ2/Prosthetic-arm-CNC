@@ -6,7 +6,32 @@ written by: DeepSeek (Perplexity scheduled task) (DeepSeek V4.1 Flash 1214) · W
 
 - **A socket carries body load. Nothing made from this code is for wear until it passes a structural test (see `TEST_PLAN.md`, build step 5) and a clinician fits it.**
 - This is geometry code. It does not diagnose, prescribe, or fit. It has never been cut on a machine and never been worn.
+
 - Rectification values (push / relieve) are the fitter's. This code holds no defaults and applies nothing unless a fitter's table is supplied.
+
+## Pass mark (PROPOSED, note of 2026-12-31)
+
+`TEST_PLAN.md` now holds a PROPOSED pass mark a clinician can check with
+weights, a scale and a clock (note dated 2026-12-31, written by
+Perplexity (GLM 5.3), commit `0a2277e`):
+
+1. Static suspension pull: 10 kg hung from the distal end for 60 s — no
+   crack, no delamination, no permanent set or slip over 5 mm.
+2. Static axial compression: 500 N along the stump axis (1000 N with a
+   press; below 1000 N is a partial pass only).
+3. Cyclic pull: 10,000 cycles of a 5 kg alternating suspension pull; stop
+   at the first visible crack.
+4. One-month wear watch for wall cracking or delamination (the N4 failure).
+5. Only after 1-4 pass: clinician fit.
+
+Any single failed item fails the mark. The numbers are a manufacturer's
+justification under ISO 22523:2006 4.4.4, anchored to published transradial
+tests (8 kg suspension, 1000 N compression), not to a standard — no
+standardized upper-limb socket structural method exists. If the fitter or
+clinician sets different numbers, theirs replace these; record the reason.
+The hold stands: nothing made from this code is for wear until it passes
+this pass mark (or the clinician's replacement numbers) and a clinician
+fits it.
 
 ## What this is
 
