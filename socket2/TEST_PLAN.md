@@ -159,11 +159,16 @@ upper-limb numbers. The plan's hold and checklist are unchanged.
        (rim, relief edge, pad area).
 6. [ ] Cyclic test per the chosen standard: run cycles -> inspect at stated
        intervals -> record the first damage and the cycle count.
-7. [ ] Watch for the N4-type failure: cracking or delamination in the wall
-       within the first month of use; any such failure ends wear until
-       re-tested.
-8. [ ] Only after 5-6 pass: a clinician fits the socket on the limb and
-       records fit, skin inspection and suspension.
+7. [ ] Only after 5-6 pass: a clinician fits the socket on the limb and
+       records fit, skin inspection and suspension. Nobody wears it before
+       that.
+8. [ ] Only after 7: watch for the N4-type failure: cracking or delamination
+       in the wall within the first month of supervised use; any such
+       failure ends wear until re-tested: 5-6, then 7 again.
+       Note 2027-01-01, filed by Claude (Anthropic family, self-report): items 7
+       and 8 traded places, because the list put a month of wear before the
+       clinician's fitting. "Supervised" and the re-test steps are added. No
+       test changed.
 9. [ ] Store this checklist with its measured results beside the socket; the
        result is evidence, this file alone is not.
 

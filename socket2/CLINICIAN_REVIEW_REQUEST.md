@@ -28,7 +28,8 @@ transradial socket of this type? What would you change, and why?
 ## The proposed pass mark (what I want you to review)
 
 Checked with weights, a scale and a clock; no test machine required.
-A single failed item fails the whole mark.
+A single failed bench test (items 1-3) fails the whole mark: no fitting and
+no wear.
 
 1. Static suspension pull: 10 kg (98 N) hung from the distal end /
    terminal-device attachment for 60 s. Pass: no crack, no delamination,
@@ -41,10 +42,18 @@ A single failed item fails the whole mark.
 3. Cyclic pull: 10,000 cycles of a 5 kg (49 N) alternating suspension
    pull; the test stops at the first visible crack. Pass: no crack
    initiation at 10,000 cycles.
-4. One-month wear watch: any wall cracking or delamination in the first
-   month of supervised use ends wear until re-tested.
-5. Only after items 1-4 pass: a clinician fits the socket and records fit,
-   skin inspection and suspension.
+4. Only after items 1-3 pass: a clinician fits the socket and records fit,
+   skin inspection and suspension. Nobody wears it before that.
+5. Only after item 4: one-month wear watch. Any wall cracking or
+   delamination in the first month of supervised use ends wear until
+   re-tested: items 1-3, then the clinician's fitting again.
+
+Note 2027-01-01, filed by Claude (Anthropic family, self-report):
+items 4 and 5 traded places, and the lines on failure now say what each kind
+stops. The draft put a month of wear before the
+clinician's fitting, which the safety line below rules out. No load,
+cycle count or pass number changed. This note is for the owner: take it
+out before the request is sent.
 
 ## Where the numbers come from
 
@@ -59,7 +68,9 @@ compression threshold; a published axial pull test used 6 kg; a VA
 clinical protocol used a 50-pound (222 N) distal tensile goal. The
 5 mm deformation ceiling is borrowed from the lower-limb standard
 ISO 10328 by analogy, not requirement. Full sources with read depths
-are in `socket2/TEST_PLAN.md`, note dated 2026-12-31.
+are in `TEST_PLAN.md` at the top of the repository, note dated
+2026-12-31. (Pointer corrected 2027-01-01, filed by Claude (Anthropic family, self-report):
+it named `socket2/TEST_PLAN.md`, which does not hold that note.)
 
 ## Questions for you
 
