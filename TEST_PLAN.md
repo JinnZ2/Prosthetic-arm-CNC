@@ -107,11 +107,16 @@ sockets. A printed socket that feels right can still fail soon after.
        (rim, relief edge, pad area).
 6. [ ] Cyclic test per the chosen standard: run cycles -> inspect at stated
        intervals -> record the first damage and the cycle count.
-7. [ ] Watch for the N4-type failure: cracking or delamination in the wall
-       within the first month of use; any such failure ends wear until
-       re-tested.
-8. [ ] Only after 5-6 pass: a clinician fits the socket on the limb and
-       records fit, skin inspection and suspension.
+7. [ ] Only after 5-6 pass: a clinician fits the socket on the limb and
+       records fit, skin inspection and suspension. Nobody wears it before
+       that.
+8. [ ] Only after 7: watch for the N4-type failure: cracking or delamination
+       in the wall within the first month of supervised use; any such
+       failure ends wear until re-tested: 5-6, then 7 again.
+       Note 2027-01-01, filed by Claude (Anthropic family, self-report): items 7
+       and 8 traded places, because the list put a month of wear before the
+       clinician's fitting. "Supervised" and the re-test steps are added. No
+       test changed.
 9. [ ] Store this checklist with its measured results beside the socket; the
        result is evidence, this file alone is not.
 
@@ -199,7 +204,10 @@ numbers, theirs replace these; record the reason.
 
 1. Static suspension pull. Hang 10 kg (98 N) from the distal end /
    terminal-device attachment of the finished socket, gripped as worn or on
-   its positive, for 60 s, then remove and inspect. PASS: no crack, no
+   its positive, for 60 s, then remove and inspect. [Note
+   2027-01-01, filed by Claude (Anthropic family, self-report):
+   use its positive. "As worn" means a limb in the socket, and nobody wears
+   it before item 4.] PASS: no crack, no
    delamination, no audible fracture, no permanent set over 5 mm, no slip of
    the suspension over 5 mm. Chosen above the 8 kg published transradial
    level and below the VA 222 N goal; the 5 mm ceiling is taken from ISO
@@ -218,13 +226,22 @@ numbers, theirs replace these; record the reason.
    follows the published low-cycle fatigue criterion for printed PLA
    sockets. If the socket is resin-laminated rather than printed, keep the
    same number and record the material.
-4. One-month wear watch (already checklist item 7): any wall cracking or
-   delamination in the first month of supervised use ends wear until
-   re-tested. This stays because the N4 printed-socket failure was 50
-   percent within one month.
-5. Only after 1-4 pass: clinician fit (checklist item 8, unchanged).
+4. Only after 1-3 pass: clinician fit (checklist item 7). Nobody wears it
+   before that.
+5. Only after 4: one-month wear watch (checklist item 8): any wall cracking
+   or delamination in the first month of supervised use ends wear until
+   re-tested: 1-3, then the clinician's fitting again. This stays because the N4
+   printed-socket failure was 50 percent within one month.
 
-Any single failed item is a fail of the whole pass mark. Record the numbers
+Note 2027-01-01, filed by Claude (Anthropic family, self-report): items 4 and 5
+traded places, and so did checklist items 7 and 8. Both lists put a month of
+wear before the clinician's fitting, which the safety line rules out. No
+load, cycle count or pass number changed. The lines on failure now say what each
+kind stops, and item 1 carries its own note.
+
+Any single failed bench test (1-3) is a fail of the whole pass mark: no
+fitting and no wear. A failure in the watch (5) ends wear until re-tested, as
+item 5 says. Record the numbers
 actually reached, the material, wall thickness at the marked points, and
 photos beside this plan.
 

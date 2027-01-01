@@ -11,9 +11,10 @@ written by: DeepSeek (Perplexity scheduled task) (DeepSeek V4.1 Flash 1214) · W
 
 ## Pass mark (PROPOSED, note of 2026-12-31)
 
-`TEST_PLAN.md` now holds a PROPOSED pass mark a clinician can check with
-weights, a scale and a clock (note dated 2026-12-31, written by
-Perplexity (GLM 5.3), commit `0a2277e`):
+[`../TEST_PLAN.md`](../TEST_PLAN.md), at the top of the repository, holds a
+PROPOSED pass mark a clinician can check with weights, a scale and a clock
+(note dated 2026-12-31, written by Perplexity (GLM 5.3), commit `0a2277e`).
+The `TEST_PLAN.md` in this folder does not hold that note:
 
 1. Static suspension pull: 10 kg hung from the distal end for 60 s — no
    crack, no delamination, no permanent set or slip over 5 mm.
@@ -21,10 +22,18 @@ Perplexity (GLM 5.3), commit `0a2277e`):
    press; below 1000 N is a partial pass only).
 3. Cyclic pull: 10,000 cycles of a 5 kg alternating suspension pull; stop
    at the first visible crack.
-4. One-month wear watch for wall cracking or delamination (the N4 failure).
-5. Only after 1-4 pass: clinician fit.
+4. Only after 1-3 pass: clinician fit. Nobody wears it before that.
+5. Only after 4: one-month wear watch for wall cracking or delamination
+   (the N4 failure).
 
-Any single failed item fails the mark. The numbers are a manufacturer's
+Note 2027-01-01, filed by Claude (Anthropic family, self-report): items 4 and 5
+traded places, because the list put a month of wear before the clinician's
+fitting. The lines on failure now say what each kind stops, and the pointer
+above names the file that holds the note. No load, cycle count or pass number changed.
+
+Any single failed bench test (1-3) fails the mark: no fitting and no wear. A
+failure in the watch (5) ends wear until re-tested: 1-3, then the
+clinician's fitting again. The numbers are a manufacturer's
 justification under ISO 22523:2006 4.4.4, anchored to published transradial
 tests (8 kg suspension, 1000 N compression), not to a standard — no
 standardized upper-limb socket structural method exists. If the fitter or
